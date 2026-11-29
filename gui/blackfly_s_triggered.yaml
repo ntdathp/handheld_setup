@@ -1,0 +1,29 @@
+# Ordered writes: disable trigger, configure Line3, enable trigger last.
+parameters:
+  - {name: trigger_selector, type: enum, node: AcquisitionControl/TriggerSelector}
+  - {name: trigger_mode, type: enum, node: AcquisitionControl/TriggerMode}
+  - {name: line_selector, type: enum, node: DigitalIOControl/LineSelector}
+  - {name: line_mode, type: enum, node: DigitalIOControl/LineMode}
+  - {name: line_inverter, type: bool, node: DigitalIOControl/LineInverter}
+  - {name: trigger_source, type: enum, node: AcquisitionControl/TriggerSource}
+  - {name: trigger_activation, type: enum, node: AcquisitionControl/TriggerActivation}
+  - {name: trigger_overlap, type: enum, node: AcquisitionControl/TriggerOverlap}
+  - {name: trigger_delay, type: float, node: AcquisitionControl/TriggerDelay}
+  - {name: exposure_mode, type: enum, node: AcquisitionControl/ExposureMode}
+  - {name: pixel_format, type: enum, node: ImageFormatControl/PixelFormat}
+  - {name: gain_auto, type: enum, node: AnalogControl/GainAuto}
+  - {name: gain, type: float, node: AnalogControl/Gain}
+  - {name: exposure_auto, type: enum, node: AcquisitionControl/ExposureAuto}
+  - {name: exposure_time, type: float, node: AcquisitionControl/ExposureTime}
+  - {name: frame_rate_enable, type: bool, node: AcquisitionControl/AcquisitionFrameRateEnable}
+  - {name: chunk_mode_active, type: bool, node: ChunkDataControl/ChunkModeActive}
+  - {name: chunk_selector_exposure_time, type: enum, node: ChunkDataControl/ChunkSelector}
+  - {name: chunk_enable_exposure_time, type: bool, node: ChunkDataControl/ChunkEnable}
+  - {name: chunk_selector_gain, type: enum, node: ChunkDataControl/ChunkSelector}
+  - {name: chunk_enable_gain, type: bool, node: ChunkDataControl/ChunkEnable}
+  - {name: chunk_selector_timestamp, type: enum, node: ChunkDataControl/ChunkSelector}
+  - {name: chunk_enable_timestamp, type: bool, node: ChunkDataControl/ChunkEnable}
+  - {name: chunk_selector_frame_id, type: enum, node: ChunkDataControl/ChunkSelector}
+  - {name: chunk_enable_frame_id, type: bool, node: ChunkDataControl/ChunkEnable}
+  - {name: acquisition_mode, type: enum, node: AcquisitionControl/AcquisitionMode}
+  - {name: trigger_mode_on, type: enum, node: AcquisitionControl/TriggerMode}

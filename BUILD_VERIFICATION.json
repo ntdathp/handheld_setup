@@ -1,0 +1,299 @@
+{
+  "target": {
+    "device": "NVIDIA Jetson",
+    "os": "Ubuntu 22.04",
+    "ros": "Humble",
+    "architecture": "aarch64"
+  },
+  "validation_host": {
+    "os": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
+    "architecture": "x86_64",
+    "ros": "Jazzy",
+    "python": "3.12.3"
+  },
+  "native_livox_sdk_source_build": "passed; SDK 1.5.2 shared and static libraries",
+  "native_capture_build": {
+    "passed": true,
+    "packages": [
+      "livox_ros_driver2",
+      "livox_pointcloud_bridge"
+    ],
+    "camera_driver": "installed system version 3.0.5"
+  },
+  "relocated_clean_ros_source_build": {
+    "passed": true,
+    "packages": 2
+  },
+  "gui_and_recorder_tests": {
+    "passed": 74,
+    "failed": 0
+  },
+  "relocated_gui_tests": {
+    "passed": 60,
+    "failed": 0
+  },
+  "cpp_conversion_tests": {
+    "passed": 5,
+    "failed": 0
+  },
+  "workspace_auto_discovery_after_relocation": true,
+  "actual_qt_demo_render": true,
+  "jetson_execution_tested": false,
+  "physical_sensor_connectivity_tested": true,
+  "generated_binaries_in_zip": false,
+  "raw_recordings_in_zip": false,
+  "physical_sensor_test_scope": {
+    "host": "Laptop x86_64 / ROS 2 Jazzy",
+    "date": "2026-11-23",
+    "camera": "FLIR BFS-U3-51S5C, serial 25465415",
+    "usb_speed_mbps": 5000,
+    "camera_only_recording": {
+      "seconds": 15.01565,
+      "images": 150,
+      "camera_info": 151,
+      "received_hz": 9.99114,
+      "read_back_all_messages": true,
+      "invalid_messages": 0
+    },
+    "camera_tuning_gui": {
+      "passed": true,
+      "window_size": [
+        1024,
+        600
+      ],
+      "received_hz": 10.02349,
+      "initial_request": {
+        "exposure_us": 10000,
+        "gain_db": 12
+      },
+      "applied_request": {
+        "exposure_us": 5000,
+        "gain_db": 6
+      },
+      "hardware_readback": {
+        "exposure_us": 5006,
+        "gain_db": 5.99929
+      },
+      "restored_initial_settings": true
+    },
+    "lidar_and_imu_tested": false,
+    "jetson_tested": false
+  },
+  "camera_auto_tune_tests": {
+    "policy": "passed: bright/dark scenes, limits, lower gain",
+    "workflow": "passed: final-only save, reload, fixed settings in bag summary, recording/cancellation guards",
+    "hardware": {
+      "passed": true,
+      "date": "2026-11-23",
+      "device": "FLIR BFS-U3-51S5C, serial 25465415",
+      "initial_brightness_0_255": 52,
+      "final_brightness_0_255": 109.573,
+      "saved_exposure_us": 20000,
+      "saved_gain_db": 2.7,
+      "hardware_exposure_us": 20006,
+      "hardware_gain_db": 2.69979,
+      "received_camera_hz": 10.054,
+      "exposure_auto_after_tuning": "Off",
+      "gain_auto_after_tuning": "Off",
+      "intermediate_settings_not_saved": true,
+      "original_user_settings_restored_after_test": true
+    },
+    "jetson_tested": false
+  },
+  "livox_sdk_c_api_isolation": {
+    "public_functions_preserved": 63,
+    "cpp_symbols_exported": 0,
+    "linux_shared_library_export_map": true,
+    "native_sdk_and_capture_packages_rebuilt": true,
+    "live_clean_shutdowns_after_fix": 2
+  },
+  "lidar_overlay_tests": {
+    "software": "passed: fisheye/extrinsic geometry, range colours, endian/padded clouds, stale data, raw payload/metering preservation, process ownership",
+    "hardware": {
+      "passed": true,
+      "date": "2026-11-23",
+      "projected_points_first": 4717,
+      "projected_points_second": 4669,
+      "camera_hz": 10.02437337599075,
+      "lidar_hz": 9.999578209628565,
+      "camera_not_restarted": true,
+      "range_5m_tested": true,
+      "clean_lidar_shutdowns": true,
+      "distance_legend_visible": true
+    },
+    "jetson_tested": false
+  },
+  "esp32_firmware_review": {
+    "date": "2026-11-23",
+    "board": "ESP32 WROOM-32 / ESP32 Dev Module",
+    "fqbn": "esp32:esp32:esp32:LoopCore=1,EventsCore=1",
+    "arduino_cli": "1.6.0",
+    "arduino_esp32_core": "3.3.13",
+    "compiled": true,
+    "compiler_warnings": 0,
+    "flash_bytes": 289029,
+    "static_ram_bytes": 25604,
+    "host_firmware_tests": {
+      "passed": 24,
+      "failed": 0
+    },
+    "host_sync_protocol_matching_tests": {
+      "passed": 12,
+      "failed": 0
+    },
+    "isr_helpers_in_iram": true,
+    "standalone_and_packaged_sketch_identical": true,
+    "sha256": "97d810cc362d1c60a683bb9003de52440c7efbe11a26de904408eed11ce21742",
+    "physical_board_flashed": false,
+    "physical_pulse_timing_verified": false,
+    "lidar_gps_lock_verified": false,
+    "capture_gui_arms_esp32": true,
+    "legacy_host_sync_launcher_requires_configuration": true,
+    "core_assignment": {
+      "pulse_timer_and_isr": 0,
+      "serial_commands_and_gprmc": 1
+    },
+    "first_timer_irq_readiness_verified_at_startup": true,
+    "runtime_isr_core_mismatch_stops_pulses": true,
+    "wrong_arduino_loop_core_compile_rejected": true,
+    "startup_semaphore_has_boot_lifetime": true
+  },
+  "esp32_host_arm_heartbeat_hardware_check": {
+    "date": "2026-11-23",
+    "board_flashed_by_user": true,
+    "serial_port": "/dev/ttyUSB0",
+    "launcher": "run_esp32_sync.sh",
+    "arm_acknowledged": true,
+    "heartbeat_interval_seconds": 1,
+    "ctrl_c_stop_acknowledged": true,
+    "host_protocol_matching_acquisition_shutdown_tests": {
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0
+    },
+    "hardware_smoke_duration_seconds": 12,
+    "firmware_reported_pps_events": 12,
+    "firmware_reported_trigger_events": 120,
+    "camera_trigger_source": "Line3",
+    "camera_trigger_activation": "RisingEdge",
+    "camera_driver_in_hz": 10.0,
+    "camera_driver_out_hz": 10.0,
+    "camera_images_before_arm": 0,
+    "camera_images_after_stop_settled": 0,
+    "python_ros_observer_hz": 6.271986185357304,
+    "lossless_recording_verified": false,
+    "lidar_stream_received": true,
+    "lidar_gps_lock_verified": false,
+    "physical_gpio_width_or_jitter_measured": false,
+    "live_pyspin_frame_matching_verified": false,
+    "capture_gui_arms_esp32": true
+  },
+  "gui_esp32_sync_integration": {
+    "date": "2026-11-23",
+    "gui_tests": {
+      "passed": 74,
+      "failed": 0
+    },
+    "host_protocol_matching_acquisition_shutdown_tests": {
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0
+    },
+    "hardware_tested_on": "Ubuntu 24.04 / ROS 2 Jazzy / x86_64 laptop",
+    "jetson_hardware_tested": false,
+    "start_button_configures_line3_before_arm": true,
+    "dedicated_serial_heartbeat_thread": true,
+    "stop_button_receives_x_ack_before_bag_finalization": true,
+    "stop_recording_keeps_pulses_running": true,
+    "new_session_after_restart_verified": true,
+    "camera_only_preview_without_esp32_verified": true,
+    "received_rates_hz": {
+      "/livox/points": 10.021017550484311,
+      "/camera/image_raw": 10.088763186869683,
+      "/livox/imu": 199.9573505582691,
+      "/camera/camera_info": 10.008459698220946
+    },
+    "firmware_event_rates_hz": {
+      "pps": 1.0,
+      "camera_trigger": 10.0
+    },
+    "bag_readback": {
+      "bag": "/home/dat/my_ws/mid360s/data/sync_gui_test/capture_2026-11-23_16-38-11__4.2s",
+      "all_eight_topics_verified": true,
+      "messages": {
+        "/camera/camera_info": 43,
+        "/sync/pps": 5,
+        "/sync/trigger": 43,
+        "/sync/status": 6,
+        "/camera/meta": 43,
+        "/livox/imu": 846,
+        "/livox/points": 43,
+        "/camera/image_raw": 42
+      },
+      "camera_images_with_matching_metadata": 42,
+      "all_camera_images_have_metadata": true,
+      "trigger_indices_contiguous": true,
+      "pps_timestamp_step_ns": 1000000000,
+      "stop_acknowledgement_in_bag": true
+    },
+    "touchscreen_1024x600_verified": true,
+    "gps_lock_verified": false,
+    "camera_timestamp_remapped": false,
+    "physical_gpio_width_or_jitter_measured": false
+  },
+  "jetson_capture_only_bundle": {
+    "date": "2026-11-23",
+    "profile": "ros_gui_capture",
+    "target": "Ubuntu 22.04 / ROS 2 Humble / aarch64",
+    "archive": "dist/mid360s_jetson_humble.zip",
+    "includes": [
+      "ROS capture drivers",
+      "native Livox SDK source",
+      "GUI",
+      "ESP32 protocol/firmware",
+      "overlay calibration",
+      "English Jetson README"
+    ],
+    "excludes": [
+      "offline calibration software",
+      "notebooks",
+      "PLY/PCD exports",
+      "recordings",
+      "local settings",
+      "compiled binaries",
+      "virtual environments"
+    ],
+    "zip_crc_verified": true,
+    "manifest_sha256_verified": true,
+    "no_elf_binaries_verified": true,
+    "extracted_path_with_spaces_verified": true,
+    "extracted_gui_tests": {
+      "passed": 74,
+      "failed": 0
+    },
+    "extracted_firmware_tests": {
+      "passed": 24,
+      "failed": 0
+    },
+    "build_system_camera_dry_run_passed": true,
+    "build_source_camera_dry_run_passed": true,
+    "dependency_installer_dry_run_passed": true,
+    "default_colcon_packages": [
+      "livox_flir_sync",
+      "livox_pointcloud_bridge",
+      "livox_ros_driver2"
+    ],
+    "validation_platform": "x86_64 / ROS 2 Jazzy laptop",
+    "jetson_execution_tested": false
+  },
+  "package_profile": "ros_gui_capture",
+  "package_excludes": [
+    "offline calibration",
+    "notebooks",
+    "PLY/PCD exports",
+    "recordings",
+    "laptop binaries",
+    "virtual environments",
+    "local GUI settings"
+  ]
+}

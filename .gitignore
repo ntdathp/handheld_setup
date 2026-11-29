@@ -1,0 +1,78 @@
+# ROS / colcon outputs and locally installed native SDKs
+build/
+install/
+log/
+.deps/
+.ros/
+dist/
+*.egg-info/
+
+# Python environments, bytecode and test caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local sensor settings and recordings; retain the data documentation
+/gui/capture_gui_settings.json
+/data/*
+!/data/README.md
+*.bag
+*.bag.active
+*.mcap
+*.db3
+*.db3-shm
+*.db3-wal
+*.pcd
+*.ply
+
+# Compiled native code and firmware
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dll
+*.dylib
+*.elf
+*.hex
+*.uf2
+
+# Backups, logs and exported packages
+tool_backups/
+/gui/backups/
+*.bak
+*.bak.*
+*.log
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.tar.xz
+/PACKAGE_MANIFEST.json
+/SHA256SUMS.txt
+
+# Local secrets (example templates can be committed)
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+credentials*.json
+client_secret*.json
+
+# Editor and desktop temporary files
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

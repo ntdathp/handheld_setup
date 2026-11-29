@@ -1,0 +1,259 @@
+"""Field controls for the existing MID-360S capture window (PyQt5)."""
+import re
+import sys
+import time
+from contextlib import contextmanager
+
+from PyQt5 import QtCore, QtGui, QtWidgets
+
+
+DAY_EXPOSURE_US = 2000.0
+DAY_GAIN_DB = 0.0
+HINT = "F2 — Start/stop sensors     •     F9 — Start/stop recording"
+
+
+class FieldControls(QtWidgets.QWidget):
+    def __init__(self, page):
+        super().__init__(page)
+        grid = QtWidgets.QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(16)
+        self.sensors = QtWidgets.QPushButton(self)
+        self.bag = QtWidgets.QPushButton(self)
+        for col, (button, key) in enumerate(((self.sensors, "F2"), (self.bag, "F9"))):
+            button.setMinimumHeight(46)
+            grid.addWidget(button, 0, col)
+            grid.setColumnStretch(col, 1)
+            shortcut = QtWidgets.QShortcut(QtGui.QKeySequence(key), page)
+            shortcut.setContext(QtCore.Qt.WindowShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(lambda b=button: b.click() if page.isVisible() else None)
+        self.hint = QtWidgets.QLabel(HINT, self)
+        self.hint.setWordWrap(True)
+        grid.addWidget(self.hint, 1, 0, 1, 2)
+        self.set_state(False, False, False, False)
+
+    def set_state(self, running, recording, sensors_enabled, bag_enabled):
+        self.sensors.setText("F2 · Stop Sensors" if running else "F2 · Start Sensors")
+        self.bag.setText("F9 · RECORDING · Stop" if recording else "F9 · Record Bag")
+        self.sensors.setEnabled(sensors_enabled)
+        self.bag.setEnabled(bag_enabled)
+        if self.bag.property("recording") != recording:
+            self.bag.setProperty("recording", recording)
+            self.bag.setStyleSheet(
+                "QPushButton {background: #932e37; color: white; font-weight: 700}"
+                if recording else ""
+            )
+
+
+def normalized(label):
+    return " ".join(re.findall(r"[a-z0-9]+", label.casefold()))
+
+
+def page_content(page):
+    if isinstance(page, QtWidgets.QScrollArea):
+        return page.widget()
+    return page
+
+
+def get_button(page, labels):
+    buttons = page.findChildren(QtWidgets.QAbstractButton)
+    for label in labels:
+        matches = [b for b in buttons if normalized(b.text()) == label]
+        if len(matches) == 1:
+            return matches[0]
+    raise ValueError(f"The Capture tab is missing the {labels[0]!r} button.")
+
+
+def get_preview(page):
+    labels = page.findChildren(QtWidgets.QLabel)
+    for label in labels:
+        if "start camera preview to see live images" in label.text().casefold():
+            return label
+    candidates = [label for label in labels if
+                  any(word in type(label).__name__.lower() for word in ("preview", "image"))]
+    if len(candidates) == 1:
+        return candidates[0]
+    raise ValueError("Could not find the camera preview on the Camera Tuning tab.")
+
+
+def get_pages(window):
+    for tabs in window.findChildren(QtWidgets.QTabWidget):
+        labels = [normalized(tabs.tabText(i)) for i in range(tabs.count())]
+        capture = next((i for i, s in enumerate(labels) if s in ("capture", "sensor capture")), None)
+        camera = next((i for i, s in enumerate(labels) if "camera" in s), None)
+        if capture is not None and camera is not None and capture != camera:
+            return tabs, capture, camera
+    raise ValueError("Could not find both the Capture and Camera Tuning tabs.")
+
+
+@contextmanager
+def operator_action(window, expected_titles):
+    """One deliberate click accepts just the usual confirmation for that action."""
+    original = getattr(window, "confirm_action", None)
+    if original is None:
+        yield
+        return
+    had_override = "confirm_action" in vars(window)
+
+    def confirm(*args, **kwargs):
+        title = args[0] if args else kwargs.get("title", "")
+        if isinstance(title, str) and normalized(title) in expected_titles:
+            return True
+        return original(*args, **kwargs)
+
+    window.confirm_action = confirm
+    try:
+        yield
+    finally:
+        if had_override:
+            window.confirm_action = original
+        else:
+            del window.confirm_action
+
+
+class FieldView(QtCore.QObject):
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.tabs, capture_ix, preview_ix = get_pages(window)
+        capture_page = self.tabs.widget(capture_ix)
+        self.preview_page = self.tabs.widget(preview_ix)
+        original_capture = page_content(capture_page)
+        original_camera = page_content(self.preview_page)
+        self.start = get_button(capture_page, ("start sensors",))
+        self.stop = get_button(capture_page, ("stop sensors",))
+        self.record = get_button(capture_page, ("record bag", "start recording"))
+        self.finish = get_button(capture_page, ("stop recording", "stop bag"))
+        preview = get_preview(self.preview_page)
+        overlay = getattr(window, "overlay_check", None)
+        if not isinstance(overlay, QtWidgets.QCheckBox):
+            raise ValueError("Could not find the LiDAR Overlay checkbox.")
+        if not original_capture.layout() or not original_camera.layout():
+            raise ValueError("Could not read the layouts of the Capture and Camera Tuning tabs.")
+
+        # Keep the original widgets, connections, worker and tab indices alive.
+        # Leaving the camera tab selected also keeps its preview subscription active.
+        self.tuning = QtWidgets.QWidget(original_camera)
+        self.tuning.setLayout(original_camera.layout())
+        self.tuning.hide()
+        capture_side = QtWidgets.QWidget()
+        capture_side.setLayout(original_capture.layout())
+        parking = QtWidgets.QWidget(capture_side)
+        parking.hide()
+        for button in (self.start, self.stop, self.record, self.finish):
+            button.setParent(parking)
+
+        layout = QtWidgets.QVBoxLayout(original_camera)
+        self.controls = FieldControls(self.preview_page)
+        layout.addWidget(self.controls)
+        split = QtWidgets.QSplitter(QtCore.Qt.Horizontal, original_camera)
+        split.setChildrenCollapsible(False)
+        layout.addWidget(split, 1)
+        camera_side = QtWidgets.QWidget()
+        camera_layout = QtWidgets.QVBoxLayout(camera_side)
+        camera_layout.setContentsMargins(0, 0, 0, 0)
+        camera_layout.addWidget(preview, 1)
+        preview.setMinimumSize(160, 100)
+        preview.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Ignored)
+        preview.show()
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(overlay)
+        overlay.show()
+        overlay_status = getattr(window, "overlay_status", None)
+        if isinstance(overlay_status, QtWidgets.QLabel):
+            row.addWidget(overlay_status, 1)
+            overlay_status.show()
+        camera_layout.addLayout(row)
+        split.addWidget(camera_side)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setMinimumWidth(240)
+        scroll.setWidget(capture_side)
+        split.addWidget(scroll)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        split.setSizes([680, 400])
+
+        self.last_action = {self.controls.sensors: 0.0, self.controls.bag: 0.0}
+        self.controls.sensors.clicked.connect(self.toggle_sensors)
+        self.controls.bag.clicked.connect(self.toggle_bag)
+        # Keep tab names intact: some versions test the text as well as the index
+        # when deciding whether to send preview frames.
+        self.nav_actions = {}
+        if self.tabs.count() > 2:
+            nav = QtWidgets.QToolBar(window)
+            nav.setMovable(False)
+            nav.setFloatable(False)
+            window.addToolBar(nav)
+            group = QtWidgets.QActionGroup(nav)
+            for ix in [preview_ix] + [i for i in range(self.tabs.count())
+                                     if i not in (capture_ix, preview_ix)]:
+                title = "Capture" if ix == preview_ix else self.tabs.tabText(ix)
+                action = nav.addAction(title)
+                group.addAction(action)
+                action.setCheckable(True)
+                action.triggered.connect(lambda checked, i=ix: self.tabs.setCurrentIndex(i))
+                self.nav_actions[ix] = action
+        self.tabs.setCurrentWidget(self.preview_page)
+        self.tabs.setTabVisible(capture_ix, False)
+        self.tabs.tabBar().hide()
+        self.tabs.currentChanged.connect(
+            lambda ix: self.tabs.setCurrentWidget(self.preview_page) if ix == capture_ix else None
+        )
+        overlay.setChecked(True)
+        self.refresh()
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(120)
+
+    def refresh(self):
+        now = time.monotonic()
+        for ix, action in self.nav_actions.items():
+            action.setChecked(self.tabs.currentIndex() == ix)
+            action.setEnabled(self.tabs.isTabEnabled(ix) and self.tabs.isTabVisible(ix))
+        can_sense = self.start.isEnabled() or self.stop.isEnabled()
+        can_record = self.record.isEnabled() or self.finish.isEnabled()
+        self.controls.set_state(
+            self.stop.isEnabled(), self.finish.isEnabled(),
+            can_sense and now - self.last_action[self.controls.sensors] >= .4,
+            can_record and now - self.last_action[self.controls.bag] >= .4,
+        )
+
+    def dispatch(self, control, button, titles):
+        if not control.isEnabled() or not button.isEnabled():
+            return
+        self.last_action[control] = time.monotonic()
+        control.setEnabled(False)
+        with operator_action(self.window, titles):
+            button.click()
+        self.refresh()
+
+    def toggle_sensors(self):
+        if self.stop.isEnabled():
+            self.dispatch(self.controls.sensors, self.stop, ("stop sensors", "stop all sensors"))
+        else:
+            self.dispatch(self.controls.sensors, self.start, ("start sensors", "start all sensors"))
+
+    def toggle_bag(self):
+        if self.finish.isEnabled():
+            self.dispatch(self.controls.bag, self.finish, ("stop recording", "stop bag recording"))
+        else:
+            self.dispatch(self.controls.bag, self.record,
+                          ("record bag", "start recording", "start bag recording"))
+
+
+def use_field_window(base):
+    class FieldWindow(base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            try:
+                self.field_view = FieldView(self)
+            except ValueError as error:
+                # All compatibility checks run before widgets are moved.
+                message = f"Using the original layout. {error}"
+                print(message, file=sys.stderr)
+                self.statusBar().showMessage(message)
+                self.field_view = None
+    return FieldWindow

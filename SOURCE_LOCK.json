@@ -1,0 +1,29 @@
+{
+  "target": "Ubuntu 22.04 / ROS 2 Humble / aarch64",
+  "sources": [
+    {
+      "path": "vendor/Livox-SDK2",
+      "url": "https://github.com/Livox-SDK/Livox-SDK2",
+      "commit": "c0796f04c143143899c87a773d9f6b7136453c0b",
+      "local_modifications_preserved": true,
+      "local_modifications": [
+        "Linux shared-library export map preserves all 63 public C API functions and hides bundled C++ logger symbols to prevent ROS/spdlog shutdown ABI conflicts."
+      ]
+    },
+    {
+      "path": "src/flir_camera_driver",
+      "url": "https://github.com/ros-drivers/flir_camera_driver",
+      "commit": "647c180c2da3de423e62670882fc550a24d6b40d",
+      "local_modifications_preserved": true
+    },
+    {
+      "path": "src/livox_ros_driver2",
+      "url": "https://github.com/Livox-SDK/livox_ros_driver2",
+      "commit": "21445540f0d100dc86a7e6df312dd70bbdb4afdf",
+      "local_modifications_preserved": true
+    }
+  ],
+  "livox_sdk_version": "1.5.2",
+  "camera_driver_version": "3.0.5",
+  "package_profile": "ros_gui_capture"
+}

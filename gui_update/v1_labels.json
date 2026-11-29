@@ -1,0 +1,13 @@
+{
+  "Không nhận diện được khung ảnh camera trên tab Camera Tuning": "Could not find the camera preview on the Camera Tuning tab.",
+  "F2 bật/tắt cảm biến     •     F9 bắt đầu/dừng ghi bag": "F2 — Start/stop sensors     •     F9 — Start/stop recording",
+  "Đang dùng bố cục cũ. Chưa ghép được màn hình: {error}": "Using the original layout. {error}",
+  "Không nhận diện được bố cục Capture / Camera Tuning": "Could not read the layouts of the Capture and Camera Tuning tabs.",
+  "Thiếu nút {labels[0]} trên tab Capture": "The Capture tab is missing the {labels[0]!r} button.",
+  "Thiếu tab Capture hoặc Camera Tuning": "Could not find both the Capture and Camera Tuning tabs.",
+  "F9 · ĐANG GHI · Dừng ghi": "F9 · RECORDING · Stop",
+  "Thiếu nút LiDAR Overlay": "Could not find the LiDAR Overlay checkbox.",
+  "F2 · Dừng cảm biến": "F2 · Stop Sensors",
+  "F2 · Bật cảm biến": "F2 · Start Sensors",
+  "F9 · Ghi bag": "F9 · Record Bag"
+}

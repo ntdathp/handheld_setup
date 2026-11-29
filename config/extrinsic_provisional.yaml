@@ -1,0 +1,100 @@
+status: provisional_two_stationary_scenes
+units: metres
+lidar_frame: livox_frame
+camera_frame: camera_optical_frame
+camera_frame_axes: x right, y down, z forward
+T_camera_lidar:
+- - -0.008685880050726428
+  - -0.9998678253162295
+  - 0.01374363071162479
+  - 0.0007678717153725845
+- - 0.6145398338071891
+  - -0.01617983223443804
+  - -0.7887198524781136
+  - -0.08805645610062039
+- - 0.7888379733202352
+  - 0.0015952825011776575
+  - 0.6145991432810207
+  - -0.0160867150364124
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+T_lidar_camera:
+- - -0.008685880050726513
+  - 0.6145398338071895
+  - 0.7888379733202358
+  - 0.06681068122604311
+- - -0.9998678253162303
+  - -0.01617983223443803
+  - 0.0015952825011777416
+  - -0.0006313056096967441
+- - 0.013743630711624766
+  - -0.788719852478114
+  - 0.614599143281021
+  - -0.05957554713113184
+- - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+T_camera_lidar_definition: p_camera = T_camera_lidar @ p_lidar
+T_lidar_camera_definition: p_lidar = T_lidar_camera @ p_camera
+quaternion_order: x y z w
+camera_to_lidar_translation_xyz_m:
+- 0.06681068122604311
+- -0.0006313056096967441
+- -0.05957554713113184
+camera_to_lidar_quaternion_xyzw:
+- -0.3134066084588401
+- 0.30737066570155475
+- -0.6402079458203768
+- 0.6304231576877266
+camera:
+  camera_model: equidistant
+  distortion_coeffs:
+  - 0.009445300169779559
+  - 0.021466229484736133
+  - -0.02436611265298267
+  - 0.007538121135327414
+  intrinsics:
+  - 517.5827089410444
+  - 517.5502765311788
+  - 1272.1388778069722
+  - 1033.1145624116987
+unchanged_mounting_confirmed_by_user: true
+calibration_bags:
+- data/extrinsic/bags/scene_20261121_025803_542731
+- data/extrinsic/bags/scene_20261121_215419_608631
+validation:
+  scene_count: 2
+  independent_test_scene: false
+  board_reference_scene: scene_20261121_025803_542731
+  board_correspondences: 31
+  board_rms_px: 5.388042365835027
+  board_p95_px: 9.574001228200462
+  prior_board_rms_px: 2.386444814259348
+  camera_origin_change_m: 0.026474937956761698
+  rotation_change_deg: 1.6707849951922173
+  prior_nid_sum: 1.8636246329073782
+  final_nid_sum: 1.8567755394851253
+  scene_nid:
+  - scene: scene_20261121_025803_542731
+    before: 0.9336543062343677
+    after: 0.9360872484064535
+  - scene: scene_20261121_215419_608631
+    before: 0.9299703266730105
+    after: 0.9206882910786718
+  new_scene_only_consistency:
+    camera_origin_difference_m: 0.004560988180773871
+    rotation_difference_deg: 0.19319792880690012
+    independent_test: false
+notes:
+- Both scenes were used in optimization; board RMS is a same-scene cross-check, not
+  independent accuracy.
+- The user confirmed the rigid camera-LiDAR mounting was unchanged across both recordings.
+- The nominal checker size is 35 mm and earlier LiDAR reflectance pitch was about
+  33.5 mm; original point coordinates are preserved.
+- Gamma 2.2 is applied only to bright inspection exports; cloud_camera_rgb.ply preserves
+  source RGB.
+- Camera-front, lens-support and depth-buffer checks reject unseen or occluded returns;
+  other points appear grey in the context export.

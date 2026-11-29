@@ -1,0 +1,25 @@
+image_width: 2448
+image_height: 2048
+camera_name: flir_bfs_u3_51s5c_c
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [517.5827089410444, 0.0, 1272.1388778069722,
+         0.0, 517.5502765311788, 1033.1145624116987,
+         0.0, 0.0, 1.0]
+distortion_model: equidistant
+distortion_coefficients:
+  rows: 1
+  cols: 4
+  data: [0.009445300169779559, 0.021466229484736133,
+         -0.02436611265298267, 0.007538121135327414]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [1027.0579485609908, 0.0, 1223.5, 0.0,
+         0.0, 1027.0579485609908, 1023.5, 0.0,
+         0.0, 0.0, 1.0, 0.0]
