@@ -10,6 +10,9 @@ uint64_t simulatedUs = 0;
 uint32_t gpioState = 0;
 struct Transition { uint64_t us; uint32_t before, after; int core; };
 std::vector<Transition> transitions;
+struct PinModeCall { int pin, mode; uint32_t state; };
+std::vector<PinModeCall> pinModes;
+void recordPinMode(int pin, int mode) { pinModes.push_back({pin, mode, gpioState}); }
 int64_t esp_timer_get_time() { return simulatedUs; }
 void recordRegisterWrite(unsigned reg, uint32_t bits) {
   const uint32_t before = gpioState;
@@ -35,7 +38,7 @@ void reset() {
   resetFakeHardware();
   stopClock(); fault = 0; phase = secondId = frameId = sessionId = 0;
   sessionEpoch = startUs = keepUs = simulatedUs = 0;
-  gpioState = 0; transitions.clear();
+  gpioState = 0; transitions.clear(); pinModes.clear();
   Serial = HardwareSerial(); gpsSerial = HardwareSerial(1);
   setup();
 }
@@ -57,6 +60,12 @@ size_t lineCount(const std::string &text, char kind) {
   }
   return count;
 }
+void requireMirrorTransitions() {
+  for (const auto &event : transitions) {
+    require(bool(event.before & CAM) == bool(event.before & CAM_TEST), "Mirror differed before a register write");
+    require(bool(event.after & CAM) == bool(event.after & CAM_TEST), "Mirror edge was not in the camera register write");
+  }
+}
 void normal_timing() {
   arm();
   for (unsigned tickIndex = 0; tickIndex < 2200; ++tickIndex) {
@@ -68,7 +77,8 @@ void normal_timing() {
   require(!fakeIoWrongCore, "Serial or GPS UART ran outside core 1");
   require(lineCount(Serial.output, 'P') == 3, "Expected three PPS events");
   require(lineCount(Serial.output, 'T') == 22, "Expected 22 camera triggers");
-  for (auto pin : {PPS, CAM}) {
+  require(std::count(Serial.output.begin(), Serial.output.end(), '\n') == 27, "Mirror added serial traffic");
+  for (auto pin : {PPS, CAM, CAM_TEST}) {
     std::vector<uint64_t> rises, falls;
     for (const auto &event : transitions) {
       if (!(event.before & pin) && (event.after & pin)) require(event.core == 0, "Pulse edge generated outside core 0");
@@ -97,10 +107,19 @@ int main() {
   unsigned failed = 0, passed = 0;
   auto check = [&](const char *name, auto test) {
     reset();
-    try { test(); ++passed; std::cout << "PASS " << name << '\n'; }
+    try { test(); requireMirrorTransitions(); ++passed; std::cout << "PASS " << name << '\n'; }
     catch (const std::exception &error) { ++failed; std::cout << "FAIL " << name << ": " << error.what() << '\n'; }
   };
-  check("boot waits for ARM", [] { fireTick(); loop(); require(!active && gpioState == 0, "Boot generated pulses"); });
+  check("boot configures all outputs LOW and waits for ARM", [] {
+    // Model stale HIGH output latches and verify setup clears them before enable.
+    gpioState = ALL_OUTPUTS; pinModes.clear(); setup();
+    require(pinModes.size() == 3, "Expected PPS, camera and mirror output configuration");
+    for (size_t i = 0; i < pinModes.size(); ++i) {
+      require(pinModes[i].pin == int(25 + i) && pinModes[i].mode == OUTPUT, "Wrong output pin configuration");
+      require(!(pinModes[i].state & ALL_OUTPUTS), "Output enabled before its latch was LOW");
+    }
+    fireTick(); loop(); require(!active && gpioState == 0, "Boot generated pulses");
+  });
   check("timer allocation and first IRQ belong to core 0; IO stays on core 1", [] {
     require(fakeTaskCore == 0 && fakeTaskStackBytes == 4096, "Pulse task was not pinned to core 0");
     require(fakeTimerBeginCore == 0 && fakeTimerAttachCore == 0 && fakeTimerAlarmCore == 0, "Timer configured on wrong core");
@@ -118,8 +137,10 @@ int main() {
     require(!fakeReadySemaphore.deleted, "Semaphore was deleted while a late worker could still use it");
   });
   check("wrong Arduino task core prevents startup", [] { fakeCurrentCore = 0; expectStartupFault(8); });
-  check("wrong runtime IRQ core stops both outputs", [] {
-    arm(); fakeForcedIsrCore = 1; simulatedUs = 200000; fireTick();
+  check("wrong runtime IRQ core lowers all outputs while high", [] {
+    arm(); simulatedUs = 200000; fireTick();
+    require((gpioState & ALL_OUTPUTS) == ALL_OUTPUTS, "First pulse did not raise all outputs");
+    fakeForcedIsrCore = 1; simulatedUs += 1000; fireTick();
     require(!active && fault == 8 && gpioState == 0, "Wrong-core ISR was allowed to generate pulses");
     loop(); require(Serial.output.find("F,8*") != std::string::npos, "Wrong-core fault was not reported");
   });
@@ -155,7 +176,7 @@ int main() {
     }
     require(active && fault == 0, "Small ISR jitter incorrectly stopped clock");
   });
-  check("heartbeat loss lowers both outputs", [] {
+  check("heartbeat loss lowers all outputs", [] {
     arm(); simulatedUs = 200000; fireTick(); simulatedUs = 3001000; fireTick();
     require(!active && fault == 2 && gpioState == 0, "Watchdog failed");
   });
@@ -173,7 +194,22 @@ int main() {
     arm(); gpsSerial.fail_write = true; simulatedUs = 200000; fireTick(); loop();
     require(!active && gpioState == 0 && Serial.output.find("F,6*") != std::string::npos, "UART failure was ignored");
   });
-  check("X clears pending error and outputs", [] { fault = 2; send("X"); require(!active && fault == 0 && gpioState == 0, "X left a stale error"); });
+  check("X clears pending error and all high outputs", [] {
+    arm(); simulatedUs = 200000; fireTick();
+    require((gpioState & ALL_OUTPUTS) == ALL_OUTPUTS, "First pulse did not raise all outputs");
+    fault = 2; send("X");
+    require(!active && fault == 0 && gpioState == 0, "X left an output high or a stale error");
+  });
+  check("rearm lowers mirror immediately and waits for new target", [] {
+    arm(); simulatedUs = 200000; fireTick();
+    require((gpioState & ALL_OUTPUTS) == ALL_OUTPUTS, "First pulse did not raise all outputs");
+    send("A,43,500000,1767225601");
+    require(active && sessionId == 43 && gpioState == 0, "Rearm left an output high");
+    simulatedUs = 499000; fireTick();
+    require(gpioState == 0, "Rearm generated an early pulse");
+    simulatedUs = 500000; fireTick();
+    require((gpioState & ALL_OUTPUTS) == ALL_OUTPUTS, "New session did not raise all outputs together");
+  });
   std::cout << passed << " passed, " << failed << " failed\n";
   return failed ? 1 : 0;
 }

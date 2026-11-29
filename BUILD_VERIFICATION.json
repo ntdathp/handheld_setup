@@ -404,5 +404,75 @@
         "test_field_runtime"
       ]
     }
+  },
+  "gpio27_trigger_mirror": {
+    "date": "2026-11-29",
+    "base_commit": "4b45f56a022a3531190420b7d4a93c5fa713328a",
+    "board": "classic ESP32 WROOM-32 / ESP32 Dev Module",
+    "pin_assignments": {
+      "pps": 25,
+      "camera_trigger": 26,
+      "camera_trigger_mirror": 27,
+      "gprmc_tx": 17
+    },
+    "nominal_timing": {
+      "pps_hz": 1,
+      "pps_high_ms": 20,
+      "trigger_hz": 10,
+      "trigger_high_ms": 1
+    },
+    "mirror_edges_in_same_register_writes": true,
+    "stop_fault_rearm_clear_mirror": true,
+    "protocol_and_serial_assignments_unchanged": true,
+    "standalone_and_packaged_sketch_identical": true,
+    "firmware_sha256": "9db926647b578ac0f6f89f83264d698c9c614031ab1769ad8b74c656d9b36fc4",
+    "compile": {
+      "passed": true,
+      "arduino_cli": "1.6.0",
+      "arduino_esp32_core": "3.3.12",
+      "fqbn": "esp32:esp32:esp32:LoopCore=1,EventsCore=1",
+      "warnings": "all",
+      "compiler_warnings": 0,
+      "flash_bytes": 281036,
+      "static_ram_bytes": 25540
+    },
+    "isr_iram_symbols_verified": [
+      "tick",
+      "pushEdge",
+      "esp_timer_get_time",
+      "xPortEnterCriticalTimeout",
+      "vPortExitCritical"
+    ],
+    "host_firmware_tests": {
+      "passed": 25,
+      "failed": 0
+    },
+    "host_protocol_tests": {
+      "passed": 9,
+      "failed": 0
+    },
+    "gui_esp32_sync_and_trigger_timestamp_tests": {
+      "passed": 32,
+      "failed": 0
+    },
+    "physical_board_flashed": false,
+    "physical_pulse_width_jitter_skew_measured": false,
+    "jetson_a603_gpio_capture_tested": false,
+    "limits": [
+      "GPIO27 must be unused on the actual development board.",
+      "A603 pinmux, gpiochip and line offset must be checked on the installed BSP.",
+      "Kernel edge timestamps include interrupt latency and do not replace scope measurements.",
+      "Diagnostic does not change production camera/ROS timestamp mapping.",
+      "Earlier BUILD_VERIFICATION sections describe previous revisions and hardware tests."
+    ],
+    "gpio_edge_diagnostic_tests": {
+      "passed": 11,
+      "failed": 0
+    },
+    "gpio_bindings_api_checked": [
+      "libgpiod 1.6.3",
+      "libgpiod 2.3.0"
+    ],
+    "gpio_bindings_check_scope": "isolated imports and API inspection; fake-ABI tests; no GPIO device opened"
   }
 }

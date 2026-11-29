@@ -5,6 +5,9 @@
  * ESP32 GND -> LiDAR BLACK, "Ground".
  * Do NOT route these signals through the Horizon Converter 2.0.
  * GPIO26 -> FLIR BFS-U3-51S5C-C pin1/Line3, RED on this cable.
+ * GPIO27 -> Jetson A603 W8 physical pin29 input, direct 3.3V test mirror.
+ * Use a common GND (e.g. A603 W8 pin30); verify pinmux/input before wiring.
+ * GPIO27 is spare in this sketch; confirm it is free on your actual board.
  * ESP32 GND -> FLIR pin6/GND, BLACK on this cable.
  * These cable colours differ from the standard FLIR/MID-360 assemblies.
  * Match the printed pin/function labels, not a different cable's colours.
@@ -12,6 +15,8 @@
  * MID-360 needs its own suitable power supply, not power from a GPIO.
  *
  * 1 Hz PPS (20 ms high), 10 Hz camera trigger (1 ms high), same ISR timer.
+ * GPIO26 and GPIO27 rise/fall in the SAME GPIO register write, including
+ * stop/fault clears. The mirror adds no timer, event or serial traffic.
  * CORE 0: pinned pulse owner task allocates the timer/interrupt, then sleeps.
  * CORE 1: Arduino setup/loop handle USB commands, events and GPS UART/GPRMC.
  * Shared clock state and the event ring use an SMP critical section.
@@ -79,7 +84,9 @@
 #endif
 static_assert(sizeof(time_t) >= 8, "64-bit time_t is required for the 2000..2099 epoch range");
 
-constexpr uint32_t PPS = 1UL << 25, CAM = 1UL << 26;
+constexpr uint32_t PPS = 1UL << 25, CAM = 1UL << 26, CAM_TEST = 1UL << 27;
+constexpr uint32_t CAMERA_OUTPUTS = CAM | CAM_TEST;
+constexpr uint32_t ALL_OUTPUTS = PPS | CAMERA_OUTPUTS;
 constexpr unsigned QUEUE_SIZE = 128;
 constexpr BaseType_t PULSE_CORE = 0, SERIAL_CORE = 1;
 HardwareSerial gpsSerial(1);
@@ -114,13 +121,13 @@ void IRAM_ATTR tick() {
   if (!active) { portEXIT_CRITICAL_ISR(&stateMux); return; }
   if (currentCore != PULSE_CORE) {
     fault = 8; active = false;
-    REG_WRITE(GPIO_OUT_W1TC_REG, PPS | CAM);
+    REG_WRITE(GPIO_OUT_W1TC_REG, ALL_OUTPUTS);
     portEXIT_CRITICAL_ISR(&stateMux); return;
   }
   const uint64_t now = esp_timer_get_time();
   if (now - keepUs > 3000000ULL) {
     fault = 2; active = false;
-    REG_WRITE(GPIO_OUT_W1TC_REG, PPS | CAM);
+    REG_WRITE(GPIO_OUT_W1TC_REG, ALL_OUTPUTS);
     portEXIT_CRITICAL_ISR(&stateMux); return;
   }
   if (now < startUs) { portEXIT_CRITICAL_ISR(&stateMux); return; }
@@ -129,22 +136,22 @@ void IRAM_ATTR tick() {
   if (!nextTickUs) {
     if (now - startUs > 1500) {
       fault = 7; active = false;
-      REG_WRITE(GPIO_OUT_W1TC_REG, PPS | CAM);
+      REG_WRITE(GPIO_OUT_W1TC_REG, ALL_OUTPUTS);
       portEXIT_CRITICAL_ISR(&stateMux); return;
     }
     nextTickUs = now;
   }
   if (now > nextTickUs + 500 || now + 500 < nextTickUs) {
     fault = 7; active = false;
-    REG_WRITE(GPIO_OUT_W1TC_REG, PPS | CAM);
+    REG_WRITE(GPIO_OUT_W1TC_REG, ALL_OUTPUTS);
     portEXIT_CRITICAL_ISR(&stateMux); return;
   }
   nextTickUs = nextTickUs + 1000;
   uint32_t set = 0, clear = 0;
   if (phase == 0) set |= PPS;
   if (phase == 20) clear |= PPS;
-  if (phase % 100 == 0) set |= CAM;
-  if (phase % 100 == 1) clear |= CAM;
+  if (phase % 100 == 0) set |= CAMERA_OUTPUTS;
+  if (phase % 100 == 1) clear |= CAMERA_OUTPUTS;
   if (clear) REG_WRITE(GPIO_OUT_W1TC_REG, clear);
   if (set) {
     REG_WRITE(GPIO_OUT_W1TS_REG, set);
@@ -156,7 +163,7 @@ void IRAM_ATTR tick() {
       pushEdge('T', index, edgeUs);
     }
   }
-  if (!active) REG_WRITE(GPIO_OUT_W1TC_REG, PPS | CAM);
+  if (!active) REG_WRITE(GPIO_OUT_W1TC_REG, ALL_OUTPUTS);
   phase = phase + 1;
   if (phase == 1000) { phase = 0; secondId = secondId + 1; }
   portEXIT_CRITICAL_ISR(&stateMux);
@@ -179,7 +186,7 @@ void sendLine(const char *payload) {
 void stopClock() {
   portENTER_CRITICAL(&stateMux);
   active = false; head = 0; tail = 0; fault = 0; nextTickUs = 0;
-  REG_WRITE(GPIO_OUT_W1TC_REG, PPS | CAM);
+  REG_WRITE(GPIO_OUT_W1TC_REG, ALL_OUTPUTS);
   portEXIT_CRITICAL(&stateMux);
 }
 
@@ -311,8 +318,9 @@ void startupFailure(uint8_t code) {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(25, OUTPUT); pinMode(26, OUTPUT);
-  REG_WRITE(GPIO_OUT_W1TC_REG, PPS | CAM);
+  // Preload LOW before enabling the drivers; reset/boot still needs board checks.
+  REG_WRITE(GPIO_OUT_W1TC_REG, ALL_OUTPUTS);
+  pinMode(25, OUTPUT); pinMode(26, OUTPUT); pinMode(27, OUTPUT);
   if (xPortGetCoreID() != SERIAL_CORE) startupFailure(8);
   gpsSerial.begin(9600, SERIAL_8N1, -1, 17);
   pulseIsrCore = -1;

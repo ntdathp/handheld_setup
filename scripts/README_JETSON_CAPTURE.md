@@ -93,14 +93,18 @@ with an unused host address. Enter the actual address in GUI Settings; leaving
 it blank selects the unique available address on that subnet. The GUI writes
 a session-specific network configuration and preserves the source JSON.
 
-The ESP32 is the existing WROOM-32 board. Its current dual-core firmware can be
-reused without flashing again. The source/wiring guide is included at
+The ESP32 is the existing WROOM-32 board. Upload the updated dual-core firmware
+to enable the new GPIO27 camera-trigger mirror; existing serial protocol and
+GPIO25/26/17 functions are preserved. The source/wiring/test guide is included at
 [firmware/README.md](src/livox_flir_sync_ros2/livox_flir_sync/firmware/README.md).
 
 For the user's labelled cables: GPIO25 goes to LiDAR brown PPS, GPIO17 TX to
 LiDAR white GPS input, GPIO26 to camera red pin 1 / Line3; connect the black
 signal grounds to ESP32 GND. Signals are 3.3 V and sensors use their proper
 power supplies. Follow the printed labels when using a different cable.
+GPIO27 now mirrors GPIO26's 10 Hz, 1 ms trigger on both edges for the A603 W8
+physical pin 29 test. Configure that Jetson pin as input and verify its GPIO
+mapping before connecting; see the firmware guide's GPIO27 test procedure.
 
 If serial access reports permission denied, add the Jetson user to `dialout`,
 then log out and log back in:
@@ -166,7 +170,8 @@ matches, clock resets or missing clock-latch metadata prevent recording. The
 live camera driver topics retain their native headers; the GUI corrects its
 internal frames and the bag. Rebuild the bundled camera driver and messages;
 `build_jetson.sh` now defaults to `--camera source` even if a system driver exists.
-The ESP32 `.ino` and pulse protocol are unchanged; no firmware reflash is needed.
+The pulse protocol is unchanged. The optional GPIO27 test output requires
+uploading the updated sketch; `HELLO,2,10` alone does not identify this revision.
 
 Bags also contain `/sync/camera` (original timestamps and association provenance)
 and `/livox/diagnostics` (raw packet source and counters). Recording requires
