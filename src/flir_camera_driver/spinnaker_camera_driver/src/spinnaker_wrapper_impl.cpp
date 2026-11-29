@@ -18,6 +18,8 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <spinnaker_camera_driver/clock_reference.hpp>
 #include <spinnaker_camera_driver/logging.hpp>
 #include <string>
 #include <vector>
@@ -340,7 +342,9 @@ void SpinnakerWrapperImpl::OnImageEvent(Spinnaker::ImagePtr imgPtr)
       const Spinnaker::ChunkData & chunk = imgPtr->GetChunkData();
       expTime = chunk.GetExposureTime();
       gain = chunk.GetGain();
-      stamp = chunk.GetTimestamp();
+      // SDK guarantees GetTimeStamp() is nanoseconds, unlike model-specific
+      // GenICam counter units. This is the camera timestamp, not host arrival.
+      stamp = static_cast<int64_t>(imgPtr->GetTimeStamp());
     } catch (const Spinnaker::Exception & e) {
       // Without chunk data enabled there is no way to get e.g. the time stamps. Bad!
       // Spinnaker: Image does not contain chunk data. [-1001]
@@ -377,6 +381,11 @@ void SpinnakerWrapperImpl::OnImageEvent(Spinnaker::ImagePtr imgPtr)
       imgPtr->GetImageStatus(), imgPtr->GetData(), imgPtr->GetWidth(), imgPtr->GetHeight(),
       imgPtr->GetStride(), imgPtr->GetBitsPerPixel(), imgPtr->GetNumChannels(),
       imgPtr->GetFrameID(), pixelFormat_, numIncompleteImages_));
+    img->acquisitionId_ = acquisitionId_;
+    img->cameraLatchNs_ = cameraLatchNs_;
+    img->hostLatchBeforeNs_ = hostLatchBeforeNs_;
+    img->hostLatchAfterNs_ = hostLatchAfterNs_;
+    img->triggerDelayUs_ = triggerDelayUs_;
     const size_t fid = imgPtr->GetFrameID();
     if (lastFrameId_ != 0 && fid > lastFrameId_) {
       stats_.numberSkipped += fid - lastFrameId_ - 1;
@@ -450,6 +459,82 @@ bool SpinnakerWrapperImpl::deInitCamera()
   return (true);
 }
 
+void SpinnakerWrapperImpl::latchClockReference()
+{
+  // Latch before acquisition/ARM, never while receiving full-resolution images.
+  // The latch instant lies between the two host reads; keep the tightest sample.
+  const auto systemNowNs = []() -> uint64_t {
+      return chrono::duration_cast<chrono::nanoseconds>(
+        chrono::system_clock::now().time_since_epoch()).count();
+    };
+  acquisitionId_ = systemNowNs();
+  cameraLatchNs_ = hostLatchBeforeNs_ = hostLatchAfterNs_ = 0;
+  triggerDelayUs_ = std::numeric_limits<double>::quiet_NaN();
+  try {
+    auto & nodeMap = camera_->GetNodeMap();
+    GenApi::CFloatPtr delay = nodeMap.GetNode("TriggerDelay");
+    if (GenApi::IsReadable(delay)) {
+      triggerDelayUs_ = delay->GetValue();
+    }
+    GenApi::CCommandPtr latch = nodeMap.GetNode("TimestampLatch");
+    GenApi::CIntegerPtr value = nodeMap.GetNode("TimestampLatchValue");
+    GenApi::CIntegerPtr increment = nodeMap.GetNode("TimestampIncrement");
+    if (!GenApi::IsWritable(latch) || !GenApi::IsReadable(value) ||
+      !GenApi::IsReadable(increment) || increment->GetValue() <= 0)
+    {
+      LOG_WARN("TimestampLatch reference unavailable; trigger timestamp mapping is disabled");
+      return;
+    }
+    const uint64_t incrementNs = static_cast<uint64_t>(increment->GetValue());
+    std::vector<ClockLatchSample> samples;
+    for (int sample = 0; sample < 5; ++sample) {
+      const auto steadyBefore = chrono::steady_clock::now();
+      const uint64_t before = systemNowNs();
+      latch->Execute();
+      const int64_t ticks = value->GetValue();
+      const uint64_t after = systemNowNs();
+      const auto steadySpan = chrono::duration_cast<chrono::nanoseconds>(
+        chrono::steady_clock::now() - steadyBefore).count();
+      if (ticks < 0 || after < before) {
+        continue;
+      }
+      const uint64_t span = after - before;
+      // A wall-clock step during the command invalidates this bounded interval.
+      const int64_t clockDifference = static_cast<int64_t>(span) - steadySpan;
+      if (clockDifference < -100000 || clockDifference > 100000) {
+        continue;
+      }
+      const uint64_t steadyNs = chrono::duration_cast<chrono::nanoseconds>(
+        steadyBefore.time_since_epoch()).count();
+      samples.push_back({static_cast<uint64_t>(ticks), before, after, steadyNs});
+      // A baseline longer than USB command uncertainty distinguishes raw ticks
+      // from timestamps already expressed in nanoseconds.
+      std::this_thread::sleep_for(chrono::milliseconds(20));
+    }
+    const uint64_t nsPerCount = latchNanosecondsPerCount(samples, incrementNs);
+    uint64_t bestSpan = std::numeric_limits<uint64_t>::max();
+    if (nsPerCount != 0) {
+      for (const auto & sample : samples) {
+        const uint64_t span = sample.afterNs - sample.beforeNs;
+        if (span < bestSpan &&
+          sample.count <= std::numeric_limits<uint64_t>::max() / nsPerCount)
+        {
+          bestSpan = span;
+          cameraLatchNs_ = sample.count * nsPerCount;
+          hostLatchBeforeNs_ = sample.beforeNs;
+          hostLatchAfterNs_ = sample.afterNs;
+        }
+      }
+    }
+    if (!hostLatchBeforeNs_) {
+      LOG_WARN("No bounded TimestampLatch sample; trigger timestamp mapping is disabled");
+    }
+  } catch (const Spinnaker::Exception & e) {
+    cameraLatchNs_ = hostLatchBeforeNs_ = hostLatchAfterNs_ = 0;
+    LOG_WARN("Cannot latch camera clock: " << e.what());
+  }
+}
+
 bool SpinnakerWrapperImpl::startCamera(const SpinnakerWrapper::Callback & cb)
 {
   Lock lock(cameraMutex_);
@@ -460,6 +545,8 @@ bool SpinnakerWrapperImpl::startCamera(const SpinnakerWrapper::Callback & cb)
   // and get pixel format
   GenApi::INodeMap & nodeMap = camera_->GetNodeMap();
   if (set_acquisition_mode_continuous(nodeMap)) {
+    latchClockReference();
+    callback_ = cb;
     camera_->RegisterEventHandler(*this);
     camera_->BeginAcquisition();
     {
@@ -570,6 +657,8 @@ void SpinnakerWrapperImpl::monitorStatus()
           } catch (const Spinnaker::Exception & e) {
             // ignore complaints that acquisition is not running
           }
+          // New acquisition identity prevents a consumer reusing an old mapping.
+          latchClockReference();
           camera_->RegisterEventHandler(*this);
           camera_->BeginAcquisition();
         } catch (const Spinnaker::Exception & e) {

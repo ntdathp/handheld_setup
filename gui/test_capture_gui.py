@@ -397,7 +397,11 @@ class GuiTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        self.window = CaptureWindow(self.root, self.root / "settings.json", demo=True, engine_factory=DummyEngine)
+        # These regressions exercise the original editable controls. The field
+        # wrapper intentionally synchronizes hidden editors and emits preview
+        # commands; its runtime has separate tests in test_field_runtime.
+        base_window = CaptureWindow.__bases__[0] if CaptureWindow.__name__ == "FieldWindow" else CaptureWindow
+        self.window = base_window(self.root, self.root / "settings.json", demo=True, engine_factory=DummyEngine)
 
     def tearDown(self):
         self.window.shutdown_complete = True

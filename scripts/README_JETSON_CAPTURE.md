@@ -40,9 +40,10 @@ build tools and rosdep dependencies. It installs the ROS Spinnaker camera driver
 and MCAP storage package when available. SQLite3 recording is supported as a
 fallback if MCAP is unavailable. PySpin is not required by the GUI.
 
-If the ROS camera driver is unavailable on ARM64, install the vendor's
-**Ubuntu 22.04 ARM64 Spinnaker SDK**, including development headers and libraries,
-then build the bundled camera source. This proprietary SDK is not included.
+Install the vendor's **Ubuntu 22.04 ARM64 Spinnaker SDK**, including development
+headers and libraries, then build the bundled camera source. Hardware timestamp
+mapping requires its extended metadata even if a system ROS camera driver is
+already installed. This proprietary SDK is not included.
 Use the SDK's native installer and its camera/USB permission instructions.
 For a nonstandard installation prefix, set:
 
@@ -130,10 +131,10 @@ bash run_capture_gui.sh --fullscreen
    thread maintains heartbeats. Expected rates for this rig are roughly 10 Hz
    LiDAR, 10 Hz camera, 200 Hz IMU, 1 Hz PPS and 10 Hz trigger events.
 3. **Record Bag** becomes available after valid streams, camera intrinsics and
-   healthy ESP32 events are received.
+   healthy ESP32 events, unambiguous camera matches and verified GPS/PTP lock are received.
 4. **Stop Recording -> Yes** closes the bag and keeps sensors/pulses running.
-5. **Stop Sensors -> Yes** sends X, waits for acknowledgement, finalizes an open
-   bag and stops the driver processes. Closing a running GUI also asks Yes/No.
+5. **Stop Sensors -> Yes** drains and finalizes an open bag while streams are live,
+   then sends X, waits for acknowledgement and stops the driver processes. Closing a running GUI also asks Yes/No.
 
 Stop and delete confirmations default to **No**. **Delete Last Bag** asks for
 confirmation and only deletes the newest eligible GUI-owned bag in the chosen
@@ -157,9 +158,42 @@ Settings are created locally in `gui/capture_gui_settings.json`.
 
 Real bags contain `/livox/points`, `/livox/imu`, `/camera/image_raw`,
 `/camera/camera_info`, `/camera/meta`, `/sync/pps`, `/sync/trigger`, `/sync/status`.
-Hardware triggering does not independently verify GPS lock or remap camera ROS
-timestamps to trigger events. The GUI reports GPS lock as unverified. Inspect
-Livox Sync Type GPS or raw packet timestamp type 2 when checking synchronization.
+Camera headers in GUI-recorded bags are remapped to `trigger + TriggerDelay +
+half exposure`. The Blackfly S USB hardware timestamp denotes exposure end.
+The bundled driver samples a camera/host clock latch before ARM; the mapper
+requires a unique trigger match and retains frame/session identities. Ambiguous
+matches, clock resets or missing clock-latch metadata prevent recording. The
+live camera driver topics retain their native headers; the GUI corrects its
+internal frames and the bag. Rebuild the bundled camera driver and messages;
+`build_jetson.sh` now defaults to `--camera source` even if a system driver exists.
+The ESP32 `.ino` and pulse protocol are unchanged; no firmware reflash is needed.
+
+Bags also contain `/sync/camera` (original timestamps and association provenance)
+and `/livox/diagnostics` (raw packet source and counters). Recording requires
+fresh, continuous GPS (`time_type=2`) or PTP (`1`) evidence for both point and IMU
+streams, with a common source and epoch within 100 ms of the host/ESP32 epoch.
+Driver and GUI each settle for two seconds. Loss/change/staleness of evidence
+closes the bag as partial; the summary distinguishes GPS from PTP. These checks
+verify the selected clock source and frame association, not oscilloscope-level
+phase accuracy. The summary retains the USB Q/R epoch uncertainty estimate.
+
+DDS reception and disk writing run on separate threads with bounded queues;
+IMU uses reliable QoS depth 2048 instead of the five-sample sensor-data queue.
+Queue overflow or IO failure is explicit and makes the bag partial. The summary
+contains queue counters and IMU rate/gaps. `complete=true` validates recorder
+accounting; inspect `imu_integrity` and raw/ROS counters for sensor continuity.
+UDP counters can reset at frame boundaries, so their gap estimates are not an
+exact lost-sample count. See [driver diagnostics](src/livox_ros_driver2/DIAGNOSTICS.md).
+
+After sourcing the workspace, audit an old or new recording with:
+
+```bash
+python3 scripts/audit_imu_bag.py /path/to/bag --output /tmp/imu_audit.json
+python3 scripts/stress_imu_ingress.py --seconds 4 --output /tmp/imu_stress.json
+```
+
+The stress tool uses real DDS messages and simulated disk/preview stalls; it
+opens no sensors. Older bags without diagnostics cannot locate the loss point.
 
 ```bash
 source scripts/ros_env.sh

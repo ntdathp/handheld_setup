@@ -23,6 +23,7 @@
 //
 
 #include "lddc.h"
+#include "comm/pub_handler.h"
 #include "comm/ldq.h"
 #include "comm/comm.h"
 
@@ -342,6 +343,7 @@ void Lddc::PublishPointcloud2Data(const uint8_t index, const uint64_t timestamp,
 
   if (kOutputToRos == output_type_) {
     publisher_ptr->publish(cloud);
+    pub_handler().MarkRosPublished(lds_->lidars_[index].handle, false, timestamp);
   } else {
 #ifdef BUILDING_ROS1
     if (bag_ && enable_lidar_bag_) {
@@ -407,6 +409,7 @@ void Lddc::PublishCustomPointData(const CustomMsg& livox_msg, const uint8_t inde
 
   if (kOutputToRos == output_type_) {
     publisher_ptr->publish(livox_msg);
+    pub_handler().MarkRosPublished(lds_->lidars_[index].handle, false, livox_msg.timebase);
   } else {
 #ifdef BUILDING_ROS1
     if (bag_ && enable_lidar_bag_) {
@@ -464,6 +467,7 @@ void Lddc::PublishPclData(const uint8_t index, const uint64_t timestamp, const P
   PublisherPtr publisher_ptr = Lddc::GetCurrentPublisher(index);
   if (kOutputToRos == output_type_) {
     publisher_ptr->publish(cloud);
+    pub_handler().MarkRosPublished(lds_->lidars_[index].handle, false, timestamp);
   } else {
     if (bag_ && enable_lidar_bag_) {
       bag_->write(publisher_ptr->getTopic(), ros::Time(timestamp / 1000000000.0), cloud);
@@ -514,6 +518,7 @@ void Lddc::PublishImuData(LidarImuDataQueue& imu_data_queue, const uint8_t index
 
   if (kOutputToRos == output_type_) {
     publisher_ptr->publish(imu_msg);
+    pub_handler().MarkRosPublished(imu_data.handle, true, timestamp);
   } else {
 #ifdef BUILDING_ROS1
     if (bag_ && enable_imu_bag_) {

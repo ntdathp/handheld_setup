@@ -98,9 +98,15 @@ void PubHandler::SetPointCloudsCallback(PointCloudsCallback cb, void* client_dat
 void PubHandler::OnLivoxLidarPointCloudCallback(uint32_t handle, const uint8_t dev_type,
                                                 LivoxLidarEthernetPacket *data, void *client_data) {
   PubHandler* self = (PubHandler*)client_data;
-  if (!self) {
+  if (!self || !data) {
     return;
   }
+
+  uint64_t raw_timestamp = 0;
+  memcpy(&raw_timestamp, data->timestamp, sizeof(raw_timestamp));
+  self->diagnostics_.Observe(handle, data->data_type == kLivoxLidarImuData,
+    data->time_type, raw_timestamp, data->udp_cnt, data->frame_cnt,
+    DiagnosticSteadyNs(), DiagnosticUnixNs());
 
   if (data->time_type != kTimestampTypeNoSync) {
     is_timestamp_sync_.store(true);

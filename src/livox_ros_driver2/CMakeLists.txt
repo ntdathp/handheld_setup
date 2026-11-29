@@ -322,6 +322,10 @@ else(ROS_EDITION STREQUAL "ROS2")
   )
 
   if(BUILD_TESTING)
+    add_executable(test_packet_diagnostics test/test_packet_diagnostics.cpp)
+    target_include_directories(test_packet_diagnostics PRIVATE src 3rdparty)
+    target_link_libraries(test_packet_diagnostics pthread)
+    add_test(NAME packet_diagnostics COMMAND test_packet_diagnostics)
     find_package(ament_lint_auto REQUIRED)
     # the following line skips the linter which checks for copyrights
     # uncomment the line when a copyright and license is not present in all source files

@@ -23,6 +23,7 @@ import uuid
 
 from capture_static_calib import check_lidar_network, default_workspace, load_intrinsics, sdk_startup_error, stop_process
 from bag_files import CREATOR, delete_confirmed_bag, find_latest_bag, rename_closed_bag
+from capture_health import TimeLockGate, serialized_stamp, replace_serialized_stamp
 
 
 TOPICS = {
@@ -35,7 +36,9 @@ RATE_TOPICS = ("/livox/points", "/camera/image_raw", "/livox/imu")
 SYNC_TOPICS = {"/sync/pps": "sensor_msgs/msg/TimeReference",
                "/sync/trigger": "sensor_msgs/msg/TimeReference",
                "/sync/status": "std_msgs/msg/String",
-               "/camera/meta": "flir_camera_msgs/msg/ImageMetaData"}
+               "/camera/meta": "flir_camera_msgs/msg/ImageMetaData",
+               "/sync/camera": "std_msgs/msg/String",
+               "/livox/diagnostics": "std_msgs/msg/String"}
 
 
 @dataclasses.dataclass
@@ -292,6 +295,18 @@ class CaptureEngine(threading.Thread):
         self.pending_launch = None
         self.camera_startup_log = ""
         self.log_buffer = ""
+        self.time_lock = TimeLockGate()
+        self.camera_mapper = None
+        self.camera_pending = {}
+        self.imu_monitor = None
+        self.ingress = None
+        self.ros_stop = threading.Event()
+        self.ros_thread = None
+        self.ros_error = None
+        self._recording_cutoff_ns = None
+        self._recording_finalizing = False
+        self._recording_stop_error = ""
+        self._recording_excluded = collections.Counter()
 
     def submit(self, command, value=None):
         self.commands.put((command, value))
@@ -309,8 +324,15 @@ class CaptureEngine(threading.Thread):
         sync = self.sync_clock.snapshot() if self.sync_clock else dict(self.sync_status)
         if self.sync_clock:
             ready = ready and sync["healthy"] and bool(self.latest.get("/camera/meta"))
+        lock = self.time_lock.snapshot()
+        mapping = self.camera_mapper.snapshot() if self.camera_mapper else dict(ready=False)
+        if self.sync_clock and not self.demo:
+            ready = ready and lock["time_lock_verified"] and mapping["ready"]
         writer = self.writer
-        return dict(state=self.state, mode=self.mode, recording=self.recording_state, demo=self.demo,
+        return dict(time_lock=lock, camera_mapping=mapping,
+                    imu_integrity=self.imu_monitor.snapshot() if self.imu_monitor else {},
+                    ingress=self.ingress.snapshot() if self.ingress else {},
+                    state=self.state, mode=self.mode, recording=self.recording_state, demo=self.demo,
                     rates=rates, ready=ready, error=self.error, info_error=self.info_error,
                     sync=sync,
                     camera_ready=camera_ready, camera_settings=self.camera_settings,
@@ -352,12 +374,89 @@ class CaptureEngine(threading.Thread):
         finally:
             self.deleting = False
 
-    def _receive(self, topic, payload):
+    def _receive(self, topic, payload, received_ns=None):
+        if self.state not in ("starting", "running"):
+            return
+        received_ns = time.time_ns() if received_ns is None else received_ns
+        if topic == "/livox/diagnostics":
+            from rclpy.serialization import deserialize_message
+            from std_msgs.msg import String
+            if self._recording_cutoff_ns is None or received_ns <= self._recording_cutoff_ns:
+                self.time_lock.observe(json.loads(deserialize_message(payload, String).data))
+            self.latest[topic] = payload
+            self._write_record(topic, payload, received_ns)
+            return
+        if topic == "/camera/meta":
+            from rclpy.serialization import deserialize_message
+            from flir_camera_msgs.msg import ImageMetaData
+            message = deserialize_message(payload, ImageMetaData)
+            self._camera_settings_readback(message)
+        if topic.startswith("/camera/") and self.camera_mapper is not None:
+            header_ns = serialized_stamp(payload)
+            self.camera_pending.setdefault(header_ns, {})[topic] = (payload, received_ns)
+            if topic == "/camera/meta":
+                self.camera_mapper.add_metadata(message, received_ns=received_ns)
+            self._flush_camera()
+            return
+        self._accept_sensor(topic, payload, received_ns)
+
+    def _write_record(self, topic, payload, timestamp=None):
+        """Record only messages within the receive-time stop boundary."""
+        if self.writer is None or self._recording_stop_error:
+            return False
+        timestamp = time.time_ns() if timestamp is None else timestamp
+        if self._recording_cutoff_ns is not None and timestamp > self._recording_cutoff_ns:
+            self._recording_excluded[topic] += 1
+            return False
+        self.writer.write(topic, payload, timestamp)
+        return True
+
+    def _flush_camera(self):
+        from rclpy.serialization import serialize_message
+        from std_msgs.msg import String
+        required = ("/camera/image_raw", "/camera/camera_info", "/camera/meta")
+        now_ns = time.time_ns()
+        for header_ns, group in list(self.camera_pending.items()):
+            mapping = self.camera_mapper.lookup(header_ns)
+            if mapping is not None and all(topic in group for topic in required):
+                # Metadata/info may arrive after Stop Recording. The image's
+                # receive time defines one atomic frame boundary for all four
+                # records, including the trigger association provenance.
+                frame_received_ns = group["/camera/image_raw"][1]
+                for topic in required:
+                    raw, _ = group[topic]
+                    raw = replace_serialized_stamp(raw, mapping["stamp_ns"])
+                    self._accept_sensor(topic, raw, frame_received_ns)
+                provenance = dict(mapping, image_receive_unix_ns=frame_received_ns)
+                payload = serialize_message(String(data=json.dumps(provenance)))
+                self.latest["/sync/camera"] = payload
+                self._write_record("/sync/camera", payload, frame_received_ns)
+                del self.camera_pending[header_ns]
+            elif now_ns - min(item[1] for item in group.values()) > 1_000_000_000:
+                if "/camera/image_raw" in group:
+                    raise RuntimeError("Cannot match camera image/info/metadata to a unique hardware trigger")
+                del self.camera_pending[header_ns]
+        if len(self.camera_pending) > 32:
+            raise RuntimeError("Camera association backlog exceeded 32 frames")
+
+    def _accept_sensor(self, topic, payload, received_ns=None):
         if self.state not in ("starting", "running"):
             return
         if (self.mode == "camera" and not topic.startswith("/camera/")
                 and not (self.config.overlay_enabled and topic == "/livox/points")):
             return
+        if topic == "/camera/meta":
+            self.latest[topic] = payload
+            self._write_record(topic, payload, received_ns)
+            return
+        if (topic == "/livox/imu" and self.imu_monitor is not None and
+                (self._recording_cutoff_ns is None or received_ns is None or
+                 received_ns <= self._recording_cutoff_ns)):
+            # Reconstruct callback arrival intervals rather than the worker's
+            # batch-drain timing. This assumes no intervening host clock step.
+            arrival = (time.monotonic_ns() + int(received_ns) - time.time_ns()
+                       if received_ns is not None else None)
+            self.imu_monitor.observe(serialized_stamp(payload), received_ns=arrival)
         if topic == "/camera/camera_info":
             from rclpy.serialization import deserialize_message
             from sensor_msgs.msg import CameraInfo
@@ -381,7 +480,7 @@ class CaptureEngine(threading.Thread):
             self.cloud_history.append((now, payload))
         if self.writer:
             try:
-                self.writer.write(topic, payload)
+                self._write_record(topic, payload, received_ns)
             except Exception as error:
                 self._stop_recording(f"write_error: {error}", complete=False)
                 self.error = str(error)
@@ -392,40 +491,69 @@ class CaptureEngine(threading.Thread):
         from rclpy.context import Context
         from rclpy.executors import SingleThreadedExecutor
         from rclpy.signals import SignalHandlerOptions
-        from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+        from rclpy.qos import QoSProfile, ReliabilityPolicy
         from sensor_msgs.msg import CameraInfo, Image, Imu, PointCloud2, TimeReference
         from std_msgs.msg import String
+        from flir_camera_msgs.msg import ImageMetaData
+        from rcl_interfaces.srv import SetParametersAtomically
+        from ros_ingress import RosIngress
         self.context = Context()
         rclpy.init(args=[], context=self.context, signal_handler_options=SignalHandlerOptions.NO)
         self.node = rclpy.create_node("mid360_capture_monitor", context=self.context)
         self.executor = SingleThreadedExecutor(context=self.context)
         self.executor.add_node(self.node)
+        self.ingress = RosIngress()
         classes = {"/livox/points": PointCloud2, "/camera/image_raw": Image,
-                   "/livox/imu": Imu, "/camera/camera_info": CameraInfo}
-        # Match the reliable FLIR publisher so large images can be retransmitted.
+                   "/livox/imu": Imu, "/camera/camera_info": CameraInfo,
+                   "/camera/meta": ImageMetaData, "/livox/diagnostics": String}
         camera_qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
+        # 5 sensor-data samples covered only 25 ms of IMU. Keep receive callbacks
+        # independent of preview, command handling, association and disk writes.
+        imu_qos = QoSProfile(depth=2048, reliability=ReliabilityPolicy.RELIABLE)
+        lidar_qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.RELIABLE)
         self.subscriptions = [self.node.create_subscription(
-            cls, topic, lambda raw, t=topic: self._receive(t, raw),
-            camera_qos if topic.startswith("/camera/") else qos_profile_sensor_data, raw=True)
+            cls, topic, lambda raw, t=topic: self.ingress.put(t, raw),
+            camera_qos if topic.startswith("/camera/") else
+            imu_qos if topic == "/livox/imu" else lidar_qos, raw=True)
             for topic, cls in classes.items()]
         self.status_publisher = self.node.create_publisher(String, "/sensor_capture/status", 1)
         self.status_type = String
         self.sync_publishers = {
             topic: self.node.create_publisher(cls, topic, 100)
             for topic, cls in (("/sync/pps", TimeReference), ("/sync/trigger", TimeReference), ("/sync/status", String))}
-        from flir_camera_msgs.msg import ImageMetaData
-        from rcl_interfaces.srv import SetParametersAtomically
-        self.camera_meta_subscription = self.node.create_subscription(
-            ImageMetaData, "/camera/meta", self._receive_camera_metadata, 5)
         self.camera_parameter_client = self.node.create_client(SetParametersAtomically, "/camera/set_parameters_atomically")
+        self.ros_stop.clear()
+        self.ros_error = None
+        def receive_loop():
+            try:
+                while not self.ros_stop.is_set():
+                    self.executor.spin_once(timeout_sec=.02)
+            except Exception as error:
+                self.ros_error = error
+        self.ros_thread = threading.Thread(target=receive_loop, name="ros-sensor-receiver", daemon=False)
+        self.ros_thread.start()
 
-    def _receive_camera_metadata(self, message):
+    def _drain_ingress(self):
+        if self.ros_error:
+            raise RuntimeError(f"ROS receive thread failed: {self.ros_error}")
+        if self.ingress:
+            self.ingress.raise_if_failed()
+            deadline = time.monotonic() + .02
+            while time.monotonic() < deadline:
+                try:
+                    item = self.ingress.get_nowait()
+                except queue.Empty:
+                    break
+                self._receive(*item)
+
+    def _camera_settings_readback(self, message):
         self.camera_settings = dict(exposure_us=float(message.exposure_time), gain_db=float(message.gain),
                                     max_exposure_us=float(message.max_exposure_time), received=time.monotonic())
+
+    def _receive_camera_metadata(self, message):
         from rclpy.serialization import serialize_message
-        self.latest["/camera/meta"] = serialize_message(message)
-        if self.writer and "/camera/meta" in self.writer.topics:
-            self.writer.write("/camera/meta", self.latest["/camera/meta"])
+        self._camera_settings_readback(message)
+        self._receive("/camera/meta", serialize_message(message))
 
     def _drain_sync(self):
         if not self.sync_clock:
@@ -439,12 +567,13 @@ class CaptureEngine(threading.Thread):
             except queue.Empty:
                 break
             if item[0] == "status":
+                received = time.time_ns()
                 self.sync_status = item[1]
                 topic = "/sync/status"
                 message = String(data=json.dumps(item[1]))
                 self.log(f"ESP32: {item[1]['state']}" + (f" — {item[1]['error']}" if item[1].get('error') else ""))
                 if self.writer:
-                    self.writer.summary["sync"] = dict(item[1])
+                    self.writer.update_summary(sync=dict(item[1]))
             else:
                 _, row, received = item
                 kind, session, index, second, esp_us, sensor_ns = row
@@ -454,12 +583,19 @@ class CaptureEngine(threading.Thread):
                 message.time_ref.sec, message.time_ref.nanosec = divmod(sensor_ns, 10**9)
                 message.source = json.dumps(dict(device="esp32", kind=kind, session=session,
                                                   index=index, second_index=second, esp_us=esp_us))
+                if (kind == "T" and self.camera_mapper is not None and
+                        self.state in ("starting", "running")):
+                    timing = self.sync_clock.snapshot()
+                    uncertainty = round(float(timing.get("best_q_rtt_us", 0)) * 500) + 1_500_000
+                    self.camera_mapper.add_trigger(session, index, sensor_ns, received_ns=received,
+                                                   uncertainty_ns=uncertainty)
+                    self._flush_camera()
             payload = serialize_message(message)
             self.latest[topic] = payload
             if self.node:
                 self.sync_publishers[topic].publish(message)
             if self.writer and topic in self.writer.topics:
-                self.writer.write(topic, payload)
+                self._write_record(topic, payload, received)
 
     def _emit_preview(self, now):
         if not self.preview_enabled or self.state not in ("starting", "running") or now - self._last_preview < .25:
@@ -696,6 +832,17 @@ class CaptureEngine(threading.Thread):
         self.pending_launch = None
         self.emit("snapshot", self._snapshot())
         self.config = config.normalized()
+        self.time_lock.reset()
+        self.camera_pending.clear()
+        from imu_monitor import ImuMonitor
+        self.imu_monitor = ImuMonitor()
+        self.camera_mapper = None
+        if not camera_only and not self.demo:
+            from trigger_timestamp import TriggerTimestampMapper
+            self.camera_mapper = TriggerTimestampMapper(timestamp_reference="end", midpoint=True)
+        if self.ingress:
+            from ros_ingress import RosIngress
+            self.ingress = RosIngress()
         self._select_output(self.config.output_root)
         workspace = Path(self.config.workspace)
         self.intrinsic = load_intrinsics(workspace / "src/livox_pointcloud_bridge/config/flir_raw_fisheye.yaml")
@@ -723,7 +870,7 @@ class CaptureEngine(threading.Thread):
             self._initialize_ros()
         discovery_deadline = time.monotonic() + 1.0
         while time.monotonic() < discovery_deadline:
-            self.executor.spin_once(timeout_sec=.05)
+            time.sleep(.02)
         required_topics = ["/camera/image_raw", "/camera/camera_info"] if camera_only else [*TOPICS, "/livox/lidar"]
         active = [t for t in required_topics if self.node.count_publishers(t)]
         if not camera_only and self.node.count_publishers("/sync/trigger") > 1:
@@ -781,28 +928,146 @@ class CaptureEngine(threading.Thread):
         if self.camera_update or self.auto_tune:
             raise RuntimeError("Wait for the exposure/gain update to finish before recording")
         self.recording_state = "starting"
+        self._recording_cutoff_ns = None
+        self._recording_stop_error = ""
+        self._recording_excluded.clear()
         self.error = ""
         self.emit("snapshot", self._snapshot())
         settings = dataclasses.asdict(self.config)
         settings["output_root"] = str(Path(root or self.config.output_root).expanduser().resolve())
         sync_info = self.sync_clock.snapshot() if self.sync_clock else None
-        self.writer = BagSession(settings["output_root"], self.demo, settings, sync_info=sync_info)
+        from async_bag_writer import AsyncBagWriter
+        self.writer = AsyncBagWriter(lambda: BagSession(settings["output_root"], self.demo, settings, sync_info=sync_info))
+        if sync_info:
+            lock = self.time_lock.snapshot()
+            self.writer.update_summary(hardware_synchronized=True, camera_timestamp_remapped=True,
+                                       time_lock_verified=lock["time_lock_verified"],
+                                       gps_lock_verified=lock["gps_lock_verified"], ptp_lock_verified=lock["ptp_lock_verified"],
+                                       time_lock=lock, camera_mapping=self.camera_mapper.snapshot(),
+                                       timestamp_definition="ESP32 trigger + TriggerDelay + half exposure (Blackfly S chunk=end)",
+                                       absolute_host_epoch_uncertainty_us=float(sync_info.get("best_q_rtt_us", 0)) / 2 + 1500)
+        if self.imu_monitor:
+            from imu_monitor import ImuMonitor
+            self.imu_monitor = ImuMonitor()
         self.selected_root = settings["output_root"]
-        self.writer.write("/camera/camera_info", self.latest["/camera/camera_info"])
+        self._write_record("/camera/camera_info", self.latest["/camera/camera_info"])
         if sync_info:
             for topic in SYNC_TOPICS:
-                self.writer.write(topic, self.latest[topic])
+                self._write_record(topic, self.latest[topic])
         self.recording_state = "recording"
         self.last_summary = None
         self.log(f"Recording {self.writer.storage.upper()} bag: {self.writer.path}")
 
+    def _check_recording_health(self):
+        if not self.writer:
+            return
+        self.writer.raise_if_failed()
+        if self.sync_clock and not self.time_lock.snapshot()["time_lock_verified"]:
+            self.writer.update_summary(hardware_synchronized=False, time_lock_verified=False,
+                                       gps_lock_verified=False, ptp_lock_verified=False,
+                                       time_lock=self.time_lock.snapshot())
+            self._stop_recording("time_lock_lost", complete=False)
+        elif self.camera_mapper and not self.camera_mapper.snapshot()["ready"]:
+            self.writer.update_summary(hardware_synchronized=False, camera_timestamp_remapped=False)
+            self._stop_recording("camera_trigger_mapping_lost", complete=False)
+
+    def _pending_camera_before(self, cutoff_ns):
+        return [dict(original_header_ns=header_ns,
+                     missing_topics=[topic for topic in ("/camera/image_raw", "/camera/camera_info", "/camera/meta")
+                                     if topic not in group])
+                for header_ns, group in self.camera_pending.items()
+                if "/camera/image_raw" in group and group["/camera/image_raw"][1] <= cutoff_ns]
+
+    def _drain_recording_boundary(self, cutoff_ns, timeout_seconds=1.0):
+        deadline = time.monotonic() + timeout_seconds
+        # Allow one receive-loop turn to settle. Receipt timestamps and queue
+        # insertion are atomic in RosIngress; pending_before cannot miss an
+        # already accepted pre-cutoff callback.
+        settle_until = time.monotonic() + .02
+        while time.monotonic() < deadline:
+            self._drain_sync()
+            self._drain_ingress()
+            if self.camera_mapper:
+                self._flush_camera()
+            if self._recording_stop_error:
+                raise RuntimeError(self._recording_stop_error)
+            self.writer.raise_if_failed()
+            pending = self.ingress.pending_before(cutoff_ns) if self.ingress else 0
+            if not pending and not self._pending_camera_before(cutoff_ns) and time.monotonic() >= settle_until:
+                return
+            time.sleep(.002)
+
     def _stop_recording(self, reason="user_stop", complete=True):
+        if self._recording_finalizing:
+            # A write failure while draining may recurse through _accept_sensor.
+            # The outer finalizer still owns and must close this writer exactly once.
+            self._recording_stop_error = reason
+            return
         if self.writer is None:
             self.recording_state = "idle"
             return
+        normal_stop = (reason in ("user_stop", "sensors_stopped", "application_closed") and
+                       complete and self.state == "running")
+        self._recording_finalizing = True
+        self._recording_stop_error = ""
+        self._recording_cutoff_ns = time.time_ns() if normal_stop else None
         self.recording_state = "finalizing"
-        self.emit("snapshot", self._snapshot())
-        writer, self.writer = self.writer, None
+        writer = self.writer
+        try:
+            self.emit("snapshot", self._snapshot())
+            if normal_stop:
+                try:
+                    self._drain_recording_boundary(self._recording_cutoff_ns)
+                except Exception as error:
+                    complete = False
+                    reason = f"{reason}; stop_drain_failed: {error}"
+            pending_ingress = (self.ingress.pending_before(self._recording_cutoff_ns)
+                               if normal_stop and self.ingress else 0)
+            pending_camera = self._pending_camera_before(self._recording_cutoff_ns) if normal_stop else []
+            if pending_ingress or pending_camera or self._recording_stop_error:
+                complete = False
+                reason = f"{reason}; incomplete_stop_boundary"
+            self.writer = None
+            try:
+                if hasattr(writer, "update_summary"):
+                    writer.update_summary(imu_integrity=self.imu_monitor.snapshot() if self.imu_monitor else {},
+                                          ingress=self.ingress.snapshot() if self.ingress else {},
+                                          stop_boundary=dict(
+                                              receive_cutoff_unix_ns=self._recording_cutoff_ns,
+                                              drain_timeout_seconds=1.0 if normal_stop else 0.0,
+                                              pending_precutoff_messages=pending_ingress,
+                                              pending_precutoff_camera_frames=pending_camera,
+                                              excluded_after_cutoff=dict(self._recording_excluded),
+                                              error=self._recording_stop_error))
+                    if self.camera_mapper:
+                        mapping = self.camera_mapper.snapshot()
+                        writer.update_summary(camera_mapping=mapping)
+                        if mapping.get("error") or not mapping.get("ready"):
+                            writer.update_summary(hardware_synchronized=False, camera_timestamp_remapped=False)
+                            complete = False
+                            reason = f"{reason}; camera_mapping_invalid_at_stop"
+                    if normal_stop and self.sync_clock and not self.demo:
+                        esp = self.sync_clock.snapshot()
+                        if not esp.get("healthy") or esp.get("error") or self.sync_status.get("error"):
+                            writer.update_summary(hardware_synchronized=False, sync=dict(esp),
+                                                  esp32_event_health_verified=False)
+                            complete = False
+                            reason = f"{reason}; esp32_health_lost_at_stop"
+                        lock = self.time_lock.snapshot()
+                        writer.update_summary(time_lock=lock)
+                        if not lock.get("time_lock_verified"):
+                            writer.update_summary(hardware_synchronized=False, time_lock_verified=False,
+                                                  gps_lock_verified=False, ptp_lock_verified=False)
+                            complete = False
+                            reason = f"{reason}; time_lock_lost_at_stop"
+            except Exception as error:
+                complete = False
+                reason = f"{reason}; summary_update_failed: {error}"
+        except Exception as error:
+            complete = False
+            reason = f"{reason}; finalization_preparation_failed: {error}"
+        # Preparation, summary updates and drain failures must never bypass close.
+        self.writer = None
         try:
             self.last_summary = writer.close(reason, complete)
             label = "BAG SAVED" if self.last_summary["complete"] else "PARTIAL BAG SAVED"
@@ -812,11 +1077,21 @@ class CaptureEngine(threading.Thread):
             self.error = f"Bag finalization failed: {error}"
             self.log(self.error)
         finally:
+            self.writer = None
+            self._recording_cutoff_ns = None
+            self._recording_finalizing = False
+            self._recording_stop_error = ""
             self.last_bag = str(writer.path)
             self.last_bag_info = find_latest_bag(self.selected_root) if self.selected_root else None
             self.recording_state = "idle"
 
     def _stop_sensors(self, reason="sensors_stopped"):
+        if self.writer:
+            # Keep pulses and acquisition alive while completing the receive-time
+            # recording boundary. A subsequent X-ack failure is a sensor-stop
+            # error; it does not retroactively corrupt an already finalized bag.
+            healthy_stop = reason in ("sensors_stopped", "application_closed") and self.state == "running"
+            self._stop_recording(reason, complete=healthy_stop)
         self.state = "stopping"
         self.emit("snapshot", self._snapshot())
         clock, sync_stopped = self.sync_clock, True
@@ -972,16 +1247,15 @@ class CaptureEngine(threading.Thread):
                 try:
                     if self.generator:
                         self.generator.tick(self._receive)
-                    if self.executor:
-                        self.executor.spin_once(timeout_sec=.005)
-                    else:
-                        time.sleep(.003)
+                    self._drain_ingress()
+                    time.sleep(.001)
                     self._poll_process()
                     now = time.monotonic()
                     self._poll_camera_update(now)
                     self._poll_auto_tune(now)
                     self._poll_overlay_lidar(now)
                     self._emit_preview(now)
+                    self._check_recording_health()
                     if self.writer:
                         rates = self.rates.snapshot(now)
                         missing = [topic for topic in TOPICS if not rates[topic]["fresh"]]
@@ -1009,6 +1283,9 @@ class CaptureEngine(threading.Thread):
                     self._stop_sensors("application_closed")
             except Exception as error:
                 self.log(f"Shutdown error: {error}")
+            self.ros_stop.set()
+            if self.ros_thread:
+                self.ros_thread.join(timeout=2)
             for cleanup in [lambda: self.executor and self.executor.shutdown(timeout_sec=1),
                             lambda: self.node and self.node.destroy_node(),
                             lambda: self.context and self.context.try_shutdown()]:

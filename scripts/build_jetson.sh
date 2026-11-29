@@ -16,13 +16,8 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { printf '%s\n' 'ERROR: --jobs must be a positive integer.' >&2; exit 2; }
 case "$camera" in auto|system|source) ;; *) printf '%s\n' 'ERROR: --camera must be auto, system or source.' >&2; exit 2 ;; esac
-if [[ "$camera" == auto ]]; then
-  if /usr/bin/python3 -c 'from ament_index_python.packages import get_package_prefix; get_package_prefix("spinnaker_camera_driver")' 2>/dev/null; then
-    camera=system
-  else
-    camera=source
-  fi
-fi
+# Trigger timestamp mapping requires the bundled clock-latch metadata ABI.
+if [[ "$camera" == auto ]]; then camera=source; fi
 targets=(livox_pointcloud_bridge)
 if [[ "$camera" == source ]]; then targets+=(spinnaker_camera_driver); fi
 printf 'Building for %s / ROS %s; camera=%s; parallel jobs=%s\n' "$(uname -m)" "$ROS_DISTRO" "$camera" "$jobs"

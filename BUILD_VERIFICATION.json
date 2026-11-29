@@ -295,5 +295,114 @@
     "laptop binaries",
     "virtual environments",
     "local GUI settings"
-  ]
+  ],
+  "hardware_sync_and_imu_fix": {
+    "validated_on": "2026-11-29",
+    "host": "x86_64 Ubuntu / ROS 2 Jazzy",
+    "physical_sensor_capture_tested": false,
+    "esp32_firmware_changed": false,
+    "camera_and_messages_source_build": "passed; Spinnaker SDK installed; BUILD_TESTING=OFF because local ament_cmake_clang_format is absent",
+    "camera_clock_unit_cpp_test": "passed with -DNDEBUG -Wall -Wextra -Werror; assertions explicitly enabled",
+    "livox_driver_source_build": "passed; Release",
+    "livox_packet_diagnostics_cpp_ctest": "1/1 passed; explicit runtime checks active under NDEBUG",
+    "live_ros_clock_gate_smoke": "C++ diagnostics through DDS to Python gate; stable GPS accepted, no-sync transition rejected",
+    "dds_imu_stress": {
+      "baseline": {
+        "mode": "baseline",
+        "duration_seconds": 4.0,
+        "preview_stall_ms": 50,
+        "simulated_image_write_ms": 15,
+        "published": {
+          "imu": 800,
+          "image": 41
+        },
+        "saved": {
+          "imu": 677,
+          "image": 41
+        },
+        "imu_deficit": 123,
+        "errors": [],
+        "ingress": null,
+        "recorder": null
+      },
+      "buffered": {
+        "mode": "buffered",
+        "duration_seconds": 4.0,
+        "preview_stall_ms": 50,
+        "simulated_image_write_ms": 15,
+        "published": {
+          "image": 41,
+          "imu": 800
+        },
+        "saved": {
+          "imu": 800,
+          "image": 41
+        },
+        "imu_deficit": 0,
+        "errors": [],
+        "ingress": {
+          "queue_bytes": 0,
+          "queue_messages": 0,
+          "queue_peak_bytes": 5017352,
+          "queue_peak_messages": 13,
+          "queue_limit_bytes": 268435456,
+          "queue_limit_messages": 8192,
+          "accepted_messages": {
+            "imu": 800,
+            "image": 41
+          },
+          "rejected_messages": {},
+          "error": ""
+        },
+        "recorder": {
+          "queue_bytes": 0,
+          "queue_messages": 0,
+          "queue_peak_bytes": 5017984,
+          "queue_peak_messages": 15,
+          "queue_limit_bytes": 268435456,
+          "queue_limit_messages": 8192,
+          "accepted_messages": {
+            "imu": 800,
+            "image": 41
+          },
+          "written_messages": {
+            "imu": 800,
+            "image": 41
+          },
+          "abandoned_messages": {},
+          "error": ""
+        }
+      }
+    },
+    "original_bag_audit": {
+      "imu_messages": 16970,
+      "header_rate_hz": 170.95418968435018,
+      "intervals_over_20ms": 400,
+      "max_interval_ms": 65.53493,
+      "loss_location": "unknown; original bag has no raw packet/ROS publication counters"
+    },
+    "limits": [
+      "Hardware source lock, latch node availability and GPIO/exposure timing still require a new physical capture.",
+      "Live native camera DDS headers remain host-arrival times; GUI internal frames and recorded bag headers are remapped.",
+      "Complete validates recorder accounting; IMU sensor continuity is reported separately.",
+      "Jetson/Humble execution has not been tested for this patch."
+    ],
+    "python_gui_pipeline_suite": {
+      "passed": 130,
+      "failed": 0,
+      "duration_seconds": 19.224,
+      "modules": [
+        "test_capture_pipeline",
+        "test_capture_gui",
+        "test_capture_static_calib",
+        "test_lidar_overlay",
+        "test_esp32_sync",
+        "test_trigger_timestamp",
+        "test_capture_health",
+        "test_async_bag_writer",
+        "test_imu_audit",
+        "test_field_runtime"
+      ]
+    }
+  }
 }

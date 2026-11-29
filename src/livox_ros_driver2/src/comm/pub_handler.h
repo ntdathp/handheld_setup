@@ -37,6 +37,7 @@
 
 #include "livox_lidar_api.h"
 #include "comm/comm.h"
+#include "comm/packet_diagnostics.h"
 
 namespace livox_ros {
 
@@ -90,6 +91,12 @@ class PubHandler {
   void AddLidarsExtParam(LidarExtParameter& extrinsic_params);
   void ClearAllLidarsExtrinsicParams();
   void SetImuDataCallback(ImuDataCallback cb, void* client_data);
+  std::string DiagnosticJson() {
+    return diagnostics_.Json(DiagnosticSteadyNs(), DiagnosticUnixNs());
+  }
+  void MarkRosPublished(uint32_t handle, bool imu, uint64_t stamp) {
+    diagnostics_.Published(handle, imu, stamp);
+  }
 
  private:
   //thread to process raw data
@@ -129,6 +136,7 @@ class PubHandler {
   std::map<uint32_t, LidarExtParameter> lidar_extrinsics_;
   static std::atomic<bool> is_timestamp_sync_;
   uint16_t lidar_listen_id_ = 0;
+  PacketDiagnostics diagnostics_;
 };
 
 PubHandler &pub_handler();
