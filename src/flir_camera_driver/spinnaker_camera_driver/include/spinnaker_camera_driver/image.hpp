@@ -48,6 +48,11 @@ public:
   uint64_t frameId_;
   pixel_format::PixelFormat pixelFormat_;
   size_t numIncomplete_;
+  uint64_t acquisitionId_{0};
+  uint64_t cameraLatchNs_{0};
+  uint64_t hostLatchBeforeNs_{0};
+  uint64_t hostLatchAfterNs_{0};
+  double triggerDelayUs_{0};
 
 private:
 };

@@ -209,6 +209,9 @@ install(PROGRAMS
 
 
 if(BUILD_TESTING)
+  add_executable(clock_reference_test test/clock_reference_test.cpp)
+  target_include_directories(clock_reference_test PRIVATE include)
+  add_test(NAME clock_reference_test COMMAND clock_reference_test)
   find_package(ament_cmake REQUIRED)
   find_package(ament_cmake_copyright REQUIRED)
   find_package(ament_cmake_cppcheck REQUIRED)

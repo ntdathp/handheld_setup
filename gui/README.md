@@ -19,8 +19,8 @@ on the laptop username or the original extraction location.
 
 - **Start Sensors:** connect the ESP32, confirm its outputs are off, start the
   LiDAR/bridge and Line3-triggered camera, then automatically ARM the clock.
-- **Stop Sensors:** ask Yes/No, send X and wait for acknowledgement, finalize
-  the active bag, then stop the nodes.
+- **Stop Sensors:** ask Yes/No, drain and finalize the active bag while streams
+  are live, then send X, wait for acknowledgement and stop the nodes.
 - **Record Bag:** record LiDAR points, images, IMU, CameraInfo, camera metadata
   and ESP32 PPS/trigger/status messages.
 - **Stop Recording:** ask Yes/No and close the bag, leaving sensors running.
@@ -53,7 +53,7 @@ The ESP32 generates **1 Hz PPS**, **10 Hz camera triggers** and GPRMC.
 
 The Capture tab shows clock state, PPS/trigger rates and heartbeat count.
 Recording waits for healthy clock events, all sensor streams, CameraInfo and
-camera metadata. An ESP32 fault, disconnect or event queue overflow stops the
+camera metadata, unique frame/trigger associations and stable GPS/PTP lock. An ESP32 fault, disconnect or event queue overflow stops the
 session and marks an open bag partial. Stop Sensors and closing the application
 stop pulses before finalizing the bag and closing drivers. If USB failure
 prevents X acknowledgement, the GUI reports it; the firmware watchdog is the
@@ -61,11 +61,31 @@ fallback. Stop Recording leaves sensors and heartbeats running.
 
 Real bags additionally contain `/sync/pps`, `/sync/trigger`, `/sync/status` and
 `/camera/meta`; complete ESP32 event CSVs are saved beside the driver log.
-The summary records `hardware_triggered: true`. GPS lock and physical timing
-accuracy are not verified automatically, and native camera ROS timestamps are
-not remapped to trigger events. Accordingly `hardware_synchronized` remains
-false until a separate alignment check is performed. Verify Livox Sync Type GPS
-or raw `timestamp_type == 2` before treating LiDAR timestamps as GPS synchronized.
+The bundled FLIR driver/messages are required (`bash scripts/build_jetson.sh
+--camera source`). Camera clock latch + hardware timestamp + frame identity
+select a unique ESP32 trigger; headers for images, CameraInfo and camera metadata
+in the GUI bag become trigger + actual TriggerDelay + half exposure. Blackfly S
+USB chunk time is exposure end. Live driver topics retain native headers.
+`/sync/camera` records original header/hardware times and frame/trigger identities.
+No fixed receive-latency subtraction is used. Ambiguous matches or camera resets
+prevent recording. ESP32 firmware is unchanged and does not need reflashing.
+
+`/livox/diagnostics` records raw GPS/PTP source, fresh point/IMU evidence, SDK/ROS
+counters and UDP/timestamp gaps. Recording waits for stable GPS or PTP on both
+streams (driver and GUI each require two seconds), and rejects a mismatched host
+/ ESP32 epoch. Loss, stale evidence or a source transition closes a partial bag.
+The summary reports `time_lock_verified`, `gps_lock_verified`,
+`ptp_lock_verified`, `camera_timestamp_remapped` and `hardware_synchronized` from
+the verified recording state. These flags do not measure physical edge quality
+or submillisecond host epoch accuracy; the USB Q/R uncertainty is also retained.
+
+A dedicated DDS receiver and bounded disk-writer queue keep preview/disk stalls
+out of the IMU receive path. Reliable IMU depth 2048 replaces depth 5. Overflow
+and IO errors are explicit partial recordings. `imu_integrity`, ingress/recorder
+counters and driver diagnostics expose remaining gaps. Recorder completeness is
+separate from sensor continuity. Run `scripts/audit_imu_bag.py /path/to/bag` to
+compare header gaps and available SDK/ROS counters; an older bag without those
+counters cannot locate the missing samples.
 
 On Jetson, the dependency installer includes `python3-serial`. If opening the
 port reports permission denied, add the user to `dialout` and log in again:

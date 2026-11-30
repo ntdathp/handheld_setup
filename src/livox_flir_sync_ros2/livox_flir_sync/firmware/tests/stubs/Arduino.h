@@ -72,7 +72,8 @@ inline void timerAlarm(hw_timer_t *, uint64_t, bool, uint64_t) {
   fakeTimerAlarmCore = fakeCurrentCore;
   if (!fakeTimerNoInterrupt) fakeFireTimerInterrupt();
 }
-inline void pinMode(int, int) {}
+void recordPinMode(int pin, int mode);
+inline void pinMode(int pin, int mode) { recordPinMode(pin, mode); }
 inline void delay(unsigned ms) { if (ms == 100) throw FakeStartupStopped{}; }
 inline void resetFakeHardware() {
   resetFakeRtos();

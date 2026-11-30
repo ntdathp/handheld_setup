@@ -52,7 +52,7 @@ class ESP32Clock(threading.Thread):
         self.values = dict(state='connecting', port=port, error='', session=None,
                            epoch_seconds=None, pps_count=0, trigger_count=0,
                            heartbeat_count=0, stop_acknowledged=False,
-                           csv=str(self.csv_path), gps_lock_verified=False)
+                           csv=str(self.csv_path))
         self.times = {'P': collections.deque(maxlen=8), 'T': collections.deque(maxlen=50)}
         self.last_event = self.last_heartbeat = None
 

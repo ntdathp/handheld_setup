@@ -856,6 +856,12 @@ void Camera::doPublish(const ImageConstPtr & im)
     metaMsg_.max_exposure_time = im->maxExposureTime_;
     metaMsg_.gain = im->gain_;
     metaMsg_.camera_time = im->imageTime_;
+    metaMsg_.camera_frame_id = im->frameId_;
+    metaMsg_.acquisition_id = im->acquisitionId_;
+    metaMsg_.camera_latch_ns = im->cameraLatchNs_;
+    metaMsg_.host_latch_before_ns = im->hostLatchBeforeNs_;
+    metaMsg_.host_latch_after_ns = im->hostLatchAfterNs_;
+    metaMsg_.trigger_delay_us = im->triggerDelayUs_;
     metaPub_->publish(metaMsg_);
   }
   numIncompletes_ += im->numIncomplete_;

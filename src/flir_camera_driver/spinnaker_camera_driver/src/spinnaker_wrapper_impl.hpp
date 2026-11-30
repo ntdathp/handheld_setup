@@ -72,6 +72,7 @@ private:
   void setPixelFormat(const std::string & pixFmt);
   bool setInINodeMap(double f, const std::string & field, double * fret);
   void monitorStatus();
+  void latchClockReference();
 
   auto & get_logger() const { return (logger_); }
 
@@ -98,6 +99,11 @@ private:
   SpinnakerWrapper::Stats stats_;
   size_t numIncompleteImages_{0};
   size_t lastFrameId_{0};
+  uint64_t acquisitionId_{0};
+  uint64_t cameraLatchNs_{0};
+  uint64_t hostLatchBeforeNs_{0};
+  uint64_t hostLatchAfterNs_{0};
+  double triggerDelayUs_{0};
   Spinnaker::GevIEEE1588StatusEnums ptpStatus_{Spinnaker::GevIEEE1588Status_Disabled};
 };
 }  // namespace spinnaker_camera_driver

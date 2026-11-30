@@ -32,6 +32,7 @@
 #include "include/ros_headers.h"
 #include "driver_node.h"
 #include "lddc.h"
+#include "comm/pub_handler.h"
 #include "lds_lidar.h"
 
 using namespace livox_ros;
@@ -180,6 +181,14 @@ DriverNode::DriverNode(const rclcpp::NodeOptions & node_options)
   } else {
     DRIVER_ERROR(*this, "Invalid data src (%d), please check the launch file", data_src);
   }
+
+  diagnostics_publisher_ = create_publisher<std_msgs::msg::String>(
+    "/livox/diagnostics", rclcpp::QoS(20).reliable());
+  diagnostics_timer_ = create_wall_timer(std::chrono::milliseconds(100), [this]() {
+    std_msgs::msg::String message;
+    message.data = pub_handler().DiagnosticJson();
+    diagnostics_publisher_->publish(message);
+  });
 
   pointclouddata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::PointCloudDataPollThread, this);
   imudata_poll_thread_ = std::make_shared<std::thread>(&DriverNode::ImuDataPollThread, this);

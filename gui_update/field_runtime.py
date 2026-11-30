@@ -315,7 +315,13 @@ class FieldEngineMonitor:
                 if time.monotonic() >= deadline or self.engine.executor is None:
                     self.engine.log("Waiting for the camera adjustment. Press F9 again to start recording.")
                     return
-                self.engine.executor.spin_once(timeout_sec=.015)
+                if getattr(self.engine, "ros_thread", None) is not None:
+                    # DDS is owned by the dedicated receiver; process its inbox
+                    # here so tuning can settle without concurrent executor spins.
+                    self.engine._drain_ingress()
+                    time.sleep(.001)
+                else:
+                    self.engine.executor.spin_once(timeout_sec=.015)
                 self.finish_adjustment()
             result = self.start(*args, **kwargs)
             self.sync_writer()

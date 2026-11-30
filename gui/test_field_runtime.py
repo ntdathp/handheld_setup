@@ -108,5 +108,21 @@ class RecordingExposureLockTests(unittest.TestCase):
         self.assertEqual((engine.config.exposure_us, engine.config.gain_db), (10000.0, 25.0))
 
 
+class ReceiverOwnershipTests(unittest.TestCase):
+    def test_tuning_wait_drains_ingress_without_spinning_receiver_executor(self):
+        engine = SimpleNamespace(writer=None, _receive=Mock(), _start_recording=Mock(),
+                                 _poll_camera_update=Mock(), _stop_recording=Mock(),
+                                 executor=Mock(), ros_thread=object(), log=Mock())
+        monitor = runtime.FieldEngineMonitor(engine, runtime.FieldState())
+        monitor.check_session = Mock()
+        monitor.finish_adjustment = Mock()
+        monitor.settle_frames = 1
+        engine._drain_ingress = Mock(side_effect=lambda: setattr(monitor, "settle_frames", 0))
+        engine._start_recording("output")
+        engine._drain_ingress.assert_called_once()
+        engine.executor.spin_once.assert_not_called()
+        monitor.start.assert_called_once_with("output")
+
+
 if __name__ == "__main__":
     unittest.main()

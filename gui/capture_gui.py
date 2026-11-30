@@ -476,7 +476,7 @@ class CaptureWindow(QtWidgets.QMainWindow):
         details = QtWidgets.QLabel("Topics: /livox/points · /camera/image_raw · /livox/imu · /camera/camera_info\n"
                                   "MCAP is used when available; otherwise SQLite3. Each recording creates a new folder.\n"
                                   "Start Sensors enables ESP32 PPS / Line3 camera triggering.\n"
-                                  "PPS, trigger events and camera metadata are saved with the bag. GPS lock is not verified automatically.")
+                                  "Recording requires stable GPS/PTP lock and camera-to-trigger matching. Clock diagnostics are saved with the bag.")
         details.setWordWrap(True)
         details.setStyleSheet("font-size:11px; color:#786781")
         storage.addWidget(details)
@@ -712,7 +712,12 @@ class CaptureWindow(QtWidgets.QMainWindow):
                          else "ESP32 sync is off. Start Sensors to arm the clock.")
         elif sync_state == "running":
             sync_text = (f"ESP32 active · PPS {sync.get('pps_hz', 0):.1f} Hz · Camera trigger {sync.get('trigger_hz', 0):.1f} Hz"
-                         f" · Heartbeats {sync.get('heartbeat_count', 0)} · GPS lock not verified")
+                         f" · Heartbeats {sync.get('heartbeat_count', 0)}")
+            lock = snapshot.get("time_lock", {})
+            mapping = snapshot.get("camera_mapping", {})
+            sync_text += (f" · {lock.get('source')} lock verified" if lock.get("time_lock_verified")
+                          else " · " + lock.get("reason", "Waiting for GPS/PTP verification"))
+            sync_text += " · Camera timestamps matched" if mapping.get("ready") else " · Waiting for camera trigger match"
         else:
             sync_text = {"connecting": "Connecting ESP32 and stopping previous pulses…",
                          "waiting_for_camera": "ESP32 ready · Waiting for Line3 camera trigger configuration…",
@@ -1136,7 +1141,13 @@ class FieldEngineMonitor:
                 if time.monotonic() >= deadline or self.engine.executor is None:
                     self.engine.log("Waiting for the camera adjustment. Press F9 again to start recording.")
                     return
-                self.engine.executor.spin_once(timeout_sec=.015)
+                if getattr(self.engine, "ros_thread", None) is not None:
+                    # DDS is owned by the dedicated receiver; process its inbox
+                    # here so tuning can settle without concurrent executor spins.
+                    self.engine._drain_ingress()
+                    time.sleep(.001)
+                else:
+                    self.engine.executor.spin_once(timeout_sec=.015)
                 self.finish_adjustment()
             result = self.start(*args, **kwargs)
             self.sync_writer()

@@ -32,6 +32,9 @@ DriverNode& DriverNode::GetNode() noexcept {
 }
 
 DriverNode::~DriverNode() {
+#ifdef BUILDING_ROS2
+  if (diagnostics_timer_) diagnostics_timer_->cancel();
+#endif
   lddc_ptr_->lds_->RequestExit();
   exit_signal_.set_value();
   pointclouddata_poll_thread_->join();

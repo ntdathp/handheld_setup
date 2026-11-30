@@ -52,6 +52,14 @@ def main():
                 failures.append(f"Spinnaker library has the wrong CPU architecture: {library}")
             print(f"Spinnaker SDK: {header}, {library}")
     if not args.before_build:
+        try:
+            from flir_camera_msgs.msg import ImageMetaData
+            fields = ImageMetaData.get_fields_and_field_types()
+            required = {"camera_frame_id", "acquisition_id", "camera_latch_ns", "host_latch_before_ns", "host_latch_after_ns", "trigger_delay_us"}
+            if not required.issubset(fields):
+                failures.append("Rebuild the bundled FLIR driver/messages with --camera source; hardware trigger mapping requires clock-latch metadata")
+        except ImportError as error:
+            failures.append(str(error))
         from ament_index_python.packages import get_package_prefix
         for name in ("livox_ros_driver2", "livox_pointcloud_bridge", "spinnaker_camera_driver"):
             try:

@@ -183,13 +183,16 @@ class SyncEngineTests(unittest.TestCase):
         status['healthy'] = True
         self.assertFalse(engine._snapshot()['ready'])
         engine.latest['/camera/meta'] = b'metadata'
+        self.assertFalse(engine._snapshot()['ready'])  # ESP liveness alone is insufficient.
+        engine.camera_mapper = SimpleNamespace(snapshot=lambda: dict(ready=True))
+        engine.time_lock = SimpleNamespace(snapshot=lambda: dict(time_lock_verified=True))
         self.assertTrue(engine._snapshot()['ready'])
         status['healthy'] = False
         with self.assertRaisesRegex(RuntimeError, 'Wait for live'):
             engine._start_recording(self.root / 'not_created')
         self.assertFalse((self.root / 'not_created').exists())
 
-    def test_stop_pulses_before_bag_finalization_and_driver_shutdown(self):
+    def test_finish_bag_boundary_before_stopping_pulses_and_drivers(self):
         order = []
         engine = self.engine
         clock = SimpleNamespace(snapshot=lambda: dict(state='stopped', stop_acknowledged=True),
@@ -201,7 +204,7 @@ class SyncEngineTests(unittest.TestCase):
         with patch('sensor_capture_core.stop_process', side_effect=lambda p: order.append('DRIVERS_CLOSED')), \
                 patch('sensor_capture_core.os.killpg'):
             engine._stop_sensors()
-        self.assertEqual(order, ['X_ACK', 'BAG_CLOSED', 'DRIVERS_CLOSED'])
+        self.assertEqual(order, ['BAG_CLOSED', 'X_ACK', 'DRIVERS_CLOSED'])
         self.assertTrue(engine.sync_status['stop_acknowledged'])
 
     def test_failed_clock_prevents_starting_sensor_processes(self):
@@ -231,7 +234,7 @@ class SyncEngineTests(unittest.TestCase):
         self.assertEqual(self.engine.state, 'stopped')
         self.assertIn('UART cleanup failed', self.engine.error)
 
-    def test_sync_bag_records_eight_topics_without_claiming_gps_lock(self):
+    def test_sync_bag_records_evidence_topics_without_claiming_gps_lock(self):
         from rclpy.serialization import serialize_message
         from sensor_msgs.msg import TimeReference
         from std_msgs.msg import String
@@ -241,7 +244,8 @@ class SyncEngineTests(unittest.TestCase):
             for topic, message in DemoSource(self.intrinsic).messages.items():
                 writer.write(topic, serialize_message(message))
             messages = {'/sync/pps': TimeReference(), '/sync/trigger': TimeReference(),
-                        '/sync/status': String(data='{"state":"running"}'), '/camera/meta': ImageMetaData()}
+                        '/sync/status': String(data='{"state":"running"}'), '/camera/meta': ImageMetaData(),
+                        '/sync/camera': String(data='{}'), '/livox/diagnostics': String(data='{}')}
             for topic, message in messages.items():
                 writer.write(topic, serialize_message(message))
         finally:

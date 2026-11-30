@@ -1,7 +1,8 @@
 # MID360S + FLIR hardware synchronization
 
 **Current firmware/wiring guide:** [ESP32 firmware review](firmware/README.md).
-The sketch is now compiled/tested for ESP32 WROOM-32 with Arduino-ESP32 3.3.13.
+The GPIO27 mirror sketch is compiled/tested for ESP32 WROOM-32 with
+Arduino-ESP32 3.3.12 (the earlier firmware review used 3.3.13).
 The host-launch examples below describe a legacy setup: their `/home/ntd` paths,
 PySpin environment and old MID360 IP defaults need adaptation for the current
 machine. The touchscreen GUI now controls ARM/heartbeats/X directly and uses
@@ -50,7 +51,7 @@ launch file uses a different driver and ARM command format.
 The supplied ESP32 sketch is:
 
 ```text
-/home/ntd/my_ws/mid360s/src/mid360_flir_clock.ino
+src/mid360_flir_clock/mid360_flir_clock.ino
 ```
 
 It is byte-for-byte identical to the packaged sketch:
@@ -66,6 +67,8 @@ To upload with Arduino IDE:
 4. Compile and upload. Close Serial Monitor before starting the ROS node.
 
 If this exact firmware is already installed, another upload is unnecessary.
+Upload this revision to enable GPIO27; the boot message is unchanged from the
+earlier firmware, so it does not prove that the mirror is installed.
 The boot message is `HELLO,2,10` inside a CRC-protected serial packet. Pulses do
 not start automatically: the ROS node must first arm the clock.
 
@@ -74,6 +77,7 @@ not start automatically: the ROS node must first arm the clock.
 | GPIO25 | MID-360 PPS input, pin 8, purple/white on the standard cable |
 | GPIO17 TX | MID-360 GPS input, pin 10, gray/white; UART 9600 baud, 8N1 |
 | GPIO26 | FLIR external trigger input used by the existing setup |
+| GPIO27 | 3.3 V mirror of both GPIO26 trigger edges → A603 W8 physical pin 29 input |
 | GND | MID-360 ground, pin 2/3, and camera signal ground |
 | USB | Host PC; serial commands at 115200 baud |
 
@@ -88,6 +92,9 @@ Power the LiDAR and camera from their appropriate supplies.
 The firmware generates PPS at **1 Hz**, with a 20 ms high pulse, and camera
 triggers at **10 Hz**, with a 1 ms high pulse. It sends a synthetic GPRMC
 sentence after each PPS through GPIO17. No host-side GPRMC forwarding is needed.
+The new GPIO27 mirror rises/falls in the same register writes as GPIO26 and is
+cleared on stop/fault/rearm. See the [GPIO27/A603 diagnostic procedure](firmware/README.md#test-gpio27-with-jetson-a603-physical-pin-29)
+for input configuration, wiring, edge timestamps and timing limitations.
 
 ## 2. Build
 

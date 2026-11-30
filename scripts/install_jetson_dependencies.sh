@@ -9,6 +9,8 @@ packages=(build-essential cmake git pkg-config curl python3-colcon-common-extens
   libapr1-dev libpcl-dev libusb-1.0-0-dev libyaml-cpp-dev libomp-dev ffmpeg strace
   "ros-$ROS_DISTRO-ament-cmake-auto" "ros-$ROS_DISTRO-ament-cmake-python"
   "ros-$ROS_DISTRO-ament-cmake-gtest" "ros-$ROS_DISTRO-rosidl-default-generators"
+  "ros-$ROS_DISTRO-ament-lint-auto" "ros-$ROS_DISTRO-ament-lint-common"
+  "ros-$ROS_DISTRO-ament-cmake-clang-format"
   "ros-$ROS_DISTRO-pcl-conversions" "ros-$ROS_DISTRO-cv-bridge"
   "ros-$ROS_DISTRO-rosbag2-py" "ros-$ROS_DISTRO-rosbag2-storage-default-plugins"
   "ros-$ROS_DISTRO-camera-info-manager" "ros-$ROS_DISTRO-diagnostic-updater"
